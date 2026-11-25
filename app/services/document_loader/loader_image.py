@@ -13,8 +13,8 @@ from PIL import Image
 from langchain_core.document_loaders import BaseLoader
 from langchain_core.documents import Document
 
-from backend.config import config, BASE_DIR
-from thy_ocr import get_ocr_instance
+from app.config import config, BASE_DIR
+from app.services.document_loader.thy_ocr import get_ocr_instance
 
 logger = logging.getLogger(f'{BASE_DIR.name}.{__name__}')
 

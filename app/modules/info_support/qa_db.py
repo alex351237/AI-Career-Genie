@@ -13,8 +13,8 @@ import pandas as pd
 import pymysql
 from dbutils.pooled_db import PooledDB
 
-from backend.config import config, BASE_DIR
-from backend.core.logger import logger
+from app.config import config, BASE_DIR
+from app.core.logger import logger
 
 logger = logging.getLogger(f'{BASE_DIR.name}.{__name__}')
 

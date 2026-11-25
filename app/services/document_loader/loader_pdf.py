@@ -15,8 +15,8 @@ from langchain_core.document_loaders import BaseLoader
 from langchain_core.documents import Document
 from tqdm import tqdm
 
-from backend.config import config
-from thy_ocr import get_ocr_instance
+from app.config import config
+from app.services.document_loader.thy_ocr import get_ocr_instance
 
 IMAGE_AREA_RATIO_THRESHOLD = 0.1
 IMAGE_WIDTH_THRESHOLD, IMAGE_HEIGHT_THRESHOLD = 64, 64

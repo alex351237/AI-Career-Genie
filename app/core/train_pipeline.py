@@ -15,8 +15,8 @@ from torch.utils.data import Dataset
 from transformers import BertTokenizer, BertForSequenceClassification, AutoModelForSequenceClassification
 from transformers import Trainer, TrainingArguments
 
-from backend.config import BASE_DIR, config
-from logger import logger
+from app.config import BASE_DIR, config
+from app.core.logger import logger
 
 logger = logging.getLogger(f'{BASE_DIR.name}.{__name__}')
 

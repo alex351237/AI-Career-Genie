@@ -14,14 +14,14 @@ from redis.asyncio import Redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.config import settings
-from backend.core.security import (
+from app.config import settings
+from app.core.security import (
     create_access_token,
     create_refresh_token,
     decode_access_token,
     verify_password,
 )
-from backend.dependencies import (
+from app.dependencies import (
     get_current_user,
     get_db_session,
     get_redis_client,

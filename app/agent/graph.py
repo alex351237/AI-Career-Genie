@@ -6,7 +6,7 @@ Version: 0.0.1
 """
 from langgraph.graph import END, START, StateGraph
 
-from backend.agents.resume.nodes import (
+from app.agent.nodes import (
     diagnose_issues_node,
     download_pdf_node,
     extract_structured_node,
@@ -16,7 +16,7 @@ from backend.agents.resume.nodes import (
     save_results_node,
     upload_to_minio_node,
 )
-from backend.agents.resume.state import ResumeState
+from app.agent.state import ResumeState
 
 
 def build_resume_graph():

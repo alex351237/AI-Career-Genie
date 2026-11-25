@@ -10,11 +10,11 @@ from typing import Type
 from langchain_core.document_loaders import BaseLoader
 from langchain_core.documents import Document
 
-from backend.config import config, BASE_DIR
-from backend.core.logger import logger
-from loader_docx import OCRDocxLoader
-from loader_image import OCRImageLoader
-from loader_pdf import OCRPDFLoader
+from app.config import config, BASE_DIR
+from app.core.logger import logger
+from app.services.document_loader.loader_docx import OCRDocxLoader
+from app.services.document_loader.loader_image import OCRImageLoader
+from app.services.document_loader.loader_pdf import OCRPDFLoader
 
 logger = logging.getLogger(f'{BASE_DIR.name}.{__name__}')
 

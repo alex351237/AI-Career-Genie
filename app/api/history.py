@@ -5,8 +5,8 @@ describe:
 """
 from fastapi import APIRouter, Depends, Path
 #
-# from api.dependencies import get_qa_system, require_qa_system
-from api.schemas import (
+# from app.api.dependencies import get_qa_system, require_qa_system
+from app.api.schema import (
     ApiResponse,
     ClearHistoryData,
     HistoryMessage,

@@ -12,10 +12,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from api.exceptions import AppError, ErrorCode, register_exception_handlers
-import chat, health, history
-from backend.config import BASE_DIR, config
-from backend.core.logger import logger
+from app.api.exceptions import AppError, ErrorCode, register_exception_handlers
+from app.api import health, history, messages
+from app.config import BASE_DIR, config
+from app.core.logger import logger
 
 logger = logging.getLogger(f'{BASE_DIR.name}.{__name__}')
 
@@ -56,7 +56,7 @@ app.add_middleware(
 register_exception_handlers(app)
 
 app.include_router(health.router, prefix='/api')
-app.include_router(chat.router, prefix=config.API_PREFIX)
+app.include_router(messages.router, prefix=config.API_PREFIX)
 app.include_router(history.router, prefix=config.API_PREFIX)
 
 app.mount(

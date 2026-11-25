@@ -11,7 +11,7 @@ from typing import Iterator
 from langchain_core.document_loaders import BaseLoader
 from langchain_core.documents import Document
 
-from backend.config import BASE_DIR, config
+from app.config import BASE_DIR, config
 
 logger = logging.getLogger(f'{BASE_DIR.name}.{__name__}')
 

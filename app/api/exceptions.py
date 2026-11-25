@@ -12,7 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from backend.config import BASE_DIR
+from app.config import BASE_DIR
 
 logger = logging.getLogger(f'{BASE_DIR.name}.{__name__}')
 

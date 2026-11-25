@@ -9,7 +9,7 @@ describe:光学文字识别模块, 单例模式.
 from functools import lru_cache
 import logging
 
-from backend.config import BASE_DIR
+from app.config import BASE_DIR
 
 
 logger = logging.getLogger(f'{BASE_DIR.name}.{__name__}')

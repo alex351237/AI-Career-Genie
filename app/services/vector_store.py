@@ -11,9 +11,9 @@ from pymilvus import AnnSearchRequest, DataType, MilvusClient, WeightedRanker
 from pymilvus.model.hybrid import BGEM3EmbeddingFunction
 from pymilvus.model.reranker import BGERerankFunction
 
-from backend.config import BASE_DIR, config
-from logger import logger
-from document_processor import process_documents
+from app.config import BASE_DIR, config
+from app.core.logger import logger
+from app.services.document_processor import process_documents
 
 logger = logging.getLogger(f'{BASE_DIR.name}.{__name__}')
 

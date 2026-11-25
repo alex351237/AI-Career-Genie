@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import Request
 
-from exceptions import AppError, ErrorCode
+from app.api.exceptions import AppError, ErrorCode
 
 if TYPE_CHECKING:
     from main import IntegratedQASystem

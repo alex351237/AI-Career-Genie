@@ -11,12 +11,12 @@ from langchain_core.output_parsers import StrOutputParser
 from pydantic import TypeAdapter
 from sqlalchemy import text
 
-from backend.agents.resume.prompts import *
-from backend.agents.resume.state import *
-from backend.core.llm.config import AgentType
-from backend.core.llm.factory import get_llm, get_structured_llm
-from backend.core.logger import logger, setup_logger
-from backend.dependencies import async_session_factory
+from app.agent.system_prompts import *
+from app.agent.state import *
+from app.core.llm.config import AgentType
+from app.core.llm.factory import get_llm, get_structured_llm
+from app.core.logger import logger, setup_logger
+from app.dependencies import async_session_factory
 
 current_agent_type = AgentType.RESUME
 

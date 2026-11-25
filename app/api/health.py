@@ -12,8 +12,8 @@ from typing import Any, Literal
 import redis
 from fastapi import APIRouter, Request
 
-from api.schemas import ApiResponse, HealthData
-from backend.config import BASE_DIR, config
+from app.api.schema import ApiResponse, HealthData
+from app.config import BASE_DIR, config
 
 logger = logging.getLogger(f'{BASE_DIR.name}.{__name__}')
 
@@ -21,7 +21,7 @@ router = APIRouter(tags=['health'])
 
 
 def _probe_mysql() -> None:
-    from backend.qa_sys.qa_db import MySQLClient
+    from app.modules.info_support.qa_db import MySQLClient
 
     MySQLClient().ping()
 

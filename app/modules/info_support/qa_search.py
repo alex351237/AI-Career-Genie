@@ -7,11 +7,11 @@ describe:
 import numpy as np
 from rank_bm25 import BM25Okapi
 
-from backend.config import BASE_DIR
-from backend.core.logger import logger
-from qa_cache import RedisClient
-from qa_db import MySQLClient
-from qa_utils import preprocess_text
+from app.config import BASE_DIR
+from app.core.logger import logger
+from app.modules.info_support.qa_cache import RedisClient
+from app.modules.info_support.qa_db import MySQLClient
+from app.modules.info_support.qa_utils import preprocess_text
 
 logger = logger.getLogger(f'{BASE_DIR.name}.{__name__}')
 

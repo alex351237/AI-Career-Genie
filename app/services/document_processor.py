@@ -11,9 +11,9 @@ from pathlib import Path
 from langchain_core.documents import Document
 from langchain_text_splitters import MarkdownTextSplitter, RecursiveCharacterTextSplitter
 from datetime import datetime
-from base.config import config, BASE_DIR
-from base.logger import setup_logging
-from rag_system.document_loaders.thy_factory import DocumentLoaderFactory
+from app.config import config, BASE_DIR
+from app.core.logger import setup_logger
+from app.services.document_loader.thy_factory import DocumentLoaderFactory
 
 logger = logging.getLogger(f'{BASE_DIR.name}.{__name__}')
 

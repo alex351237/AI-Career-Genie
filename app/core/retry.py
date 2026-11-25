@@ -14,9 +14,9 @@ import random
 from functools import wraps
 from typing import ParamSpec, Callable, TypeVar, Awaitable
 
-from backend.core.exceptions import LLMAPIError, MilvusConnectionError, InvalidInputError, AuthenticationError
-from backend.core.llm.config import AgentType
-from backend.core.logger import setup_logger, logger
+from app.core.exceptions import LLMAPIError, MilvusConnectionError, InvalidInputError, AuthenticationError
+from app.core.llm.config import AgentType
+from app.core.logger import setup_logger, logger
 
 RETRYABLE_ERRORS = LLMAPIError, MilvusConnectionError, TimeoutError, ConnectionError
 NON_RETRYABLE_ERRORS = InvalidInputError, AuthenticationError,

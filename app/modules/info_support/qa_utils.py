@@ -11,7 +11,7 @@ import jieba
 
 jieba.setLogLevel(logging.WARNING)
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
 STOP_WORDS_FILE = BASE_DIR / 'qa_system' / 'res' / '哈工大停用词表.txt'
 
 with open(STOP_WORDS_FILE, encoding='utf-8-sig') as file_object:

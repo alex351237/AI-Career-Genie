@@ -7,7 +7,7 @@ import sys
 
 from loguru import logger
 
-from backend.config import config, BASE_DIR
+from app.config import config, BASE_DIR
 
 LOG_DIR = BASE_DIR / 'logs'
 
