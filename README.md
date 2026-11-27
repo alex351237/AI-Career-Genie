@@ -251,7 +251,7 @@ Content-Type: multipart/form-data
       "quick_replies": [
         {"reply": "我想了解行政助理嘅薪酬談判技巧", "module": "salary-recommender"},
         {"reply": "幫我喺CV突出行政相關嘅工作成果", "module": "cv-analyser-generator"},
-        {"reply": "幫我搵行政助理嘅空缺職位", "module": "job-match"}
+        {"reply": "帮我模拟面试", "module": "interview"}
       ]
     }
   },
@@ -280,7 +280,7 @@ SUPERVISOR_PROMPT = """
 你是 AI Career Genie 的调度主管（Supervisor）。
 你的职责：
 1. 判断用户意图，路由到以下业务模块之一：
-   - job-match：职位匹配
+   - interview：模拟面试
    - cv-analyser-generator：简历分析与优化
    - salary-recommender：薪酬推荐
    - info-support：站内文章知识库问答（RAG）
@@ -298,7 +298,7 @@ GUARDRAIL_PROMPT = """
 """
 
 MODULE_ROUTING = {
-    "job-match": "根据用户简历与求职意向，检索职位库并输出匹配职位与理由。",
+    "interview": "根据用户简历与求职意向，模拟面试。",
     "cv-analyser-generator": "分析简历文本，指出优点、不足，并给出可落地优化建议。",
     "salary-recommender": "基于职位、年资、地区，检索薪酬库并输出市场薪酬区间与趋势。",
     "info-support": "检索站内文章知识库（RAG），基于检索结果回答，并附引用来源。",

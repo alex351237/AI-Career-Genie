@@ -14,7 +14,7 @@ from redis.asyncio import Redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
+from app.config import config
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -66,15 +66,15 @@ class UserTokenResponse(BaseModel):
 def _set_refresh_cookie(response: Response, refresh_token: str) -> None:
     response.set_cookie(
         # cookie 是以键值对形式保存的
-        key=settings.refresh_token_cookie_name,
+        key=config.refresh_token_cookie_name,
         value=refresh_token,
         # cookie 是具备有效期的，如果过期 cookie 信息就自动失效
-        max_age=settings.jwt_refresh_token_expire_days * 24 * 60 * 60,
+        max_age=config.jwt_refresh_token_expire_days * 24 * 60 * 60,
         httponly=True,
-        secure=settings.refresh_token_cookie_secure,
-        samesite=settings.refresh_token_cookie_samesite,
-        path=settings.refresh_token_cookie_path,
-        domain=settings.refresh_token_cookie_domain,
+        secure=config.refresh_token_cookie_secure,
+        samesite=config.refresh_token_cookie_samesite,
+        path=config.refresh_token_cookie_path,
+        domain=config.refresh_token_cookie_domain,
     )
 
 
@@ -124,9 +124,9 @@ async def login(
     # 将 Refresh Token（刷新令牌）和用户 ID 绑定保存到 Redis 缓存中
     # 意义：将来通过刷新令牌可以获得用户 ID，并通过用户 ID 为 JWT （访问令牌）续命
     await redis_cli.set(
-        f'{settings.redis_key_prefix}:refresh_token:{refresh_token}',
+        f'{config.redis_key_prefix}:refresh_token:{refresh_token}',
         user_id,
-        ex=settings.jwt_refresh_token_expire_days * 24 * 60 * 60
+        ex=config.jwt_refresh_token_expire_days * 24 * 60 * 60
     )
 
     # 将刷新令牌通过浏览器 cookie 进行保存（通过 HTTP 响应对象改写浏览器 cookie）
@@ -149,7 +149,7 @@ async def refresh(
         response: Response,
         refresh_token: str | None = Cookie(
             default=None,
-            alias=settings.refresh_token_cookie_name,
+            alias=config.refresh_token_cookie_name,
         ),
         db_session: AsyncSession = Depends(get_db_session),
         redis_cli: Redis = Depends(get_redis_client)
@@ -160,7 +160,7 @@ async def refresh(
             detail='缺少 Refresh Token'
         )
 
-    current_key = f'{settings.redis_key_prefix}:refresh_token:{refresh_token}'
+    current_key = f'{config.redis_key_prefix}:refresh_token:{refresh_token}'
     user_id = await redis_cli.get(current_key)
     if not user_id:
         raise HTTPException(
@@ -196,9 +196,9 @@ async def refresh(
 
     # Refresh Token 写入 Redis（将 Refresh Token 和用户 ID 关联，给 Access Token 续命）
     await redis_cli.set(
-        f'{settings.redis_key_prefix}:refresh_token:{new_refresh_token}',
+        f'{config.redis_key_prefix}:refresh_token:{new_refresh_token}',
         user_id,
-        ex=settings.jwt_refresh_token_expire_days * 24 * 60 * 60
+        ex=config.jwt_refresh_token_expire_days * 24 * 60 * 60
     )
     # Refresh Token 写入浏览器 Cookie（续命和注销都要用到 Refresh Token）
     _set_refresh_cookie(response, new_refresh_token)
@@ -212,7 +212,7 @@ async def logout(
         response: Response,
         refresh_token: str | None = Cookie(
             default=None,
-            alias=settings.refresh_token_cookie_name,
+            alias=config.refresh_token_cookie_name,
         ),
         bearer: HTTPAuthorizationCredentials = Depends(security_scheme),
         redis_cli: Redis = Depends(get_redis_client)
@@ -220,7 +220,7 @@ async def logout(
     access_token = bearer.credentials
 
     if refresh_token:
-        await redis_cli.delete(f'{settings.redis_key_prefix}:refresh_token:{refresh_token}')
+        await redis_cli.delete(f'{config.redis_key_prefix}:refresh_token:{refresh_token}')
 
     payload = decode_access_token(access_token)
     if payload:
@@ -230,17 +230,17 @@ async def logout(
             ttl = int(exp_timestamp - now_timestamp)
             if ttl > 0:
                 await redis_cli.set(
-                    f'{settings.redis_key_prefix}:blacklist:{access_token}',
+                    f'{config.redis_key_prefix}:blacklist:{access_token}',
                     'revoked',
                     ex=ttl
                 )
 
     response.delete_cookie(
-        key=settings.refresh_token_cookie_name,
-        path=settings.refresh_token_cookie_path,
-        domain=settings.refresh_token_cookie_domain,
-        secure=settings.refresh_token_cookie_secure,
+        key=config.refresh_token_cookie_name,
+        path=config.refresh_token_cookie_path,
+        domain=config.refresh_token_cookie_domain,
+        secure=config.refresh_token_cookie_secure,
         httponly=True,
-        samesite=settings.refresh_token_cookie_samesite,
+        samesite=config.refresh_token_cookie_samesite,
     )
     return {'message': '已成功登出'}

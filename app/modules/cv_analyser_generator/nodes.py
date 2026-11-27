@@ -11,8 +11,8 @@ from langchain_core.output_parsers import StrOutputParser
 from pydantic import TypeAdapter
 from sqlalchemy import text
 
-from app.agent.system_prompts import *
-from app.agent.state import *
+from app.modules.cv_analyser_generator.system_prompts import *
+from app.modules.cv_analyser_generator.state import *
 from app.core.llm.config import AgentType
 from app.core.llm.factory import get_llm, get_structured_llm
 from app.core.logger import logger, setup_logger

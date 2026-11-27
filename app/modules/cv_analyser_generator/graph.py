@@ -4,9 +4,17 @@ graph - 简历评审工作流
 Author: alex
 Version: 0.0.1
 """
+import sys
+from pathlib import Path
+
+# 直接运行脚本时（python app/modules/cv_analyser_generator/graph.py），
+# 把项目根目录加入 sys.path，保证 app 包可以被导入
+if __package__ in (None, ''):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
 from langgraph.graph import END, START, StateGraph
 
-from app.agent.nodes import (
+from app.modules.cv_analyser_generator.nodes import (
     diagnose_issues_node,
     download_pdf_node,
     extract_structured_node,
@@ -16,7 +24,7 @@ from app.agent.nodes import (
     save_results_node,
     upload_to_minio_node,
 )
-from app.agent.state import ResumeState
+from app.modules.cv_analyser_generator.state import ResumeState
 
 
 def build_resume_graph():
@@ -51,7 +59,10 @@ if __name__ == '__main__':
     # 获得 Mermaid 代码
     print(graph.get_graph().draw_mermaid())
 
-    # 绘制 PNG 工作流图
-    graph.get_graph().draw_png('graph.png')
+    # 绘制 PNG 工作流图（需要 graphviz / pygraphviz，缺失时不影响查看 Mermaid）
+    try:
+        graph.get_graph().draw_png('graph.png')
+    except Exception as exc:  # noqa: BLE001 - 绘图是可选能力，失败不影响主流程
+        print(f'绘制 PNG 失败（可忽略）：{exc}')
 
     print('节点列表：', list(graph.nodes.keys()))

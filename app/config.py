@@ -43,7 +43,7 @@ class Settings(BaseSettings):
 
     @property
     def redis_uri(self) -> str:
-        return f'redis://{settings.redis_host}:{settings.redis_port}/{settings.redis_db}'
+        return f'redis://{self.redis_host}:{self.redis_port}/{self.redis_db}'
 
     # Milvus 相关配置
     milvus_host:       str = 'localhost'
