@@ -13,7 +13,7 @@ services:
       PGTZ: Asia/Shanghai
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./scripts/init_db.sql:/docker-entrypoint-initdb.d/01_init_db.sql:ro
+      - ./scripts/sql/init_db.sql:/docker-entrypoint-initdb.d/01_init_db.sql:ro
     ports:
       - "5433:5432"
     healthcheck:

@@ -154,10 +154,13 @@ CREATE TABLE IF NOT EXISTS resume_reviews (
     summary         JSONB,
     status          VARCHAR(16) NOT NULL DEFAULT 'pending'
                     CHECK (status IN ('pending', 'processing', 'done', 'failed')),
+    fallback_used   BOOLEAN NOT NULL DEFAULT FALSE,
     error_msg       TEXT DEFAULT '',
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+-- 兼容在此字段加入前已经创建的数据库。
+ALTER TABLE resume_reviews ADD COLUMN IF NOT EXISTS fallback_used BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX idx_resume_reviews_tenant_id ON resume_reviews (tenant_id);
 CREATE INDEX idx_resume_reviews_student_id ON resume_reviews (student_id);
 CREATE INDEX idx_resume_reviews_status ON resume_reviews (status);

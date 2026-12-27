@@ -4,7 +4,6 @@ state - 简历评审相关数据结构
 Author: alex
 Version: 0.0.1
 """
-import operator
 from typing import Annotated
 
 from langchain_core.messages import BaseMessage
@@ -117,11 +116,12 @@ class ResumeState(TypedDict, total=False):
     structured: ResumeStructured | None
 
     # 六维度评审结果（对应工作流的⑤节点）
-    dimension_scores: Annotated[list[DimensionScore], operator.add]
+    # 节点每次返回完整列表，重试时覆盖旧值，避免 operator.add 重复累计。
+    dimension_scores: list[DimensionScore]
     weighted_score: float
 
     # 逐条问题诊断（对应工作流的⑥节点）
-    issues: Annotated[list[IssueItem], operator.add]
+    issues: list[IssueItem]
 
     # 整体评价（对应工作流的⑦节点）
     summary: ResumeSummary | None

@@ -19,10 +19,28 @@ from app.core.llm.config import LLM_ROUTING, AgentType, LLMConfig
 class LLMFactory:
     """LLM 工厂类：按 AgentType 加载配置并创建模型"""
 
-    # 说明：如果项目部署在公司内网且使用了自签证书的 API 中转站/网关，
-    # 不配置 verify=False 时 HTTPS 请求会直接抛出 SSLError。
-    _http_client = httpx.Client(verify=False)
-    _http_async_client = httpx.AsyncClient(verify=False)
+    # 客户端按需创建并复用，TLS 校验与超时统一由配置控制。
+    _http_client: httpx.Client | None = None
+    _http_async_client: httpx.AsyncClient | None = None
+
+    @classmethod
+    def _get_http_clients(cls) -> tuple[httpx.Client, httpx.AsyncClient]:
+        timeout = httpx.Timeout(config.llm_timeout_seconds)
+        if cls._http_client is None:
+            cls._http_client = httpx.Client(verify=config.llm_verify_ssl, timeout=timeout)
+        if cls._http_async_client is None:
+            cls._http_async_client = httpx.AsyncClient(verify=config.llm_verify_ssl, timeout=timeout)
+        return cls._http_client, cls._http_async_client
+
+    @classmethod
+    async def close_clients(cls) -> None:
+        """应用关闭时释放共享 HTTP 客户端。"""
+        if cls._http_async_client is not None:
+            await cls._http_async_client.aclose()
+            cls._http_async_client = None
+        if cls._http_client is not None:
+            cls._http_client.close()
+            cls._http_client = None
 
     @classmethod
     def get_config(cls, agent_type: AgentType | str) -> LLMConfig:
@@ -62,12 +80,13 @@ class LLMFactory:
         """创建普通对话模型"""
         llm_config = cls.get_config(agent_type)
 
+        http_client, http_async_client = cls._get_http_clients()
         params: dict[str, Any] = {
             'model': llm_config.model,
             'temperature': llm_config.temperature,
             'max_tokens': llm_config.max_tokens,
-            'http_client': cls._http_client,
-            'http_async_client': cls._http_async_client,
+            'http_client': http_client,
+            'http_async_client': http_async_client,
         }
 
         # 非思考模型：显式关闭思考模式，避免 DeepSeek 推理模型延迟

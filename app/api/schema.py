@@ -4,7 +4,9 @@ Date    :2026/11/12 10:50
 describe:API 请求 / 响应模型
 """
 import re
-from typing import Generic, Literal, TypeVar
+from datetime import datetime
+from typing import Any, Generic, Literal, TypeVar
+from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -79,3 +81,24 @@ class HealthData(BaseModel):
     version: str
     uptime_seconds: float
     dependencies: dict[str, Literal['up', 'down']]
+
+
+class ResumeReviewCreated(BaseModel):
+    """简历评审任务创建结果。"""
+    id: UUID
+    status: Literal['pending']
+
+
+class ResumeReviewData(BaseModel):
+    """当前用户可见的简历评审状态与结果。"""
+    id: UUID
+    status: Literal['pending', 'processing', 'done', 'failed']
+    weighted_score: float | None = None
+    structured_data: dict[str, Any] | None = None
+    scores: list[dict[str, Any]] | None = None
+    issues: list[dict[str, Any]] | None = None
+    summary: dict[str, Any] | None = None
+    fallback_used: bool = False
+    error_msg: str = ''
+    created_at: datetime
+    updated_at: datetime

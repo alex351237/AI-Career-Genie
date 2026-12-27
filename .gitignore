@@ -5,8 +5,9 @@
 *.env
 !example.env
 
-# Local models (downloaded separately)
+# Local models and uploaded resumes (downloaded or generated separately)
 models/
+data/resumes/
 
 # Python
 __pycache__/

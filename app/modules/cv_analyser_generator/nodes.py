@@ -8,14 +8,16 @@ import asyncio
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.output_parsers import StrOutputParser
-from pydantic import TypeAdapter
+from pydantic import BaseModel, TypeAdapter
 from sqlalchemy import text
 
+from app.config import config
+from app.core.exceptions import FileParseError, LLMAPIError
 from app.modules.cv_analyser_generator.system_prompts import *
 from app.modules.cv_analyser_generator.state import *
 from app.core.llm.config import AgentType
 from app.core.llm.factory import get_llm, get_structured_llm
-from app.core.logger import logger, setup_logger
+from app.core.logger import logger
 from app.dependencies import async_session_factory
 
 current_agent_type = AgentType.RESUME
@@ -36,48 +38,39 @@ async def download_pdf_node(state: ResumeState) -> dict:
 def _sync_extract_text(pdf_path: str) -> dict:
     import pymupdf
 
-    pages = pymupdf.open(pdf_path)
-    page_count = len(pages)
     all_text_parts = []
+    with pymupdf.open(pdf_path) as pages:
+        page_count = len(pages)
+        for page in pages:
+            # 每个 block 都是一个七元组 - (x0, y0, x1, y1, text, block_no, block_type)
+            blocks = pymupdf.utils.get_text(page, 'blocks')
+            text_blocks = [b for b in blocks if b[6] == 0 and b[4].strip()]
+            if not text_blocks:
+                continue
 
-    for page in pages:
-        # 每个 block 都是一个七元组 - (x0, y0, x1, y1, text, block_no, block_type)
-        blocks = pymupdf.utils.get_text(page, 'blocks')
-        # 将文本块抽取出来保存在列表中
-        text_blocks = [b for b in blocks if b[6] == 0]
-        if not text_blocks:
-            continue
-
-        # 如果抽取到文本块 ---> 判定是否双栏设计 ---> 给块排序（从左到右，从上到下） ---> 按顺序抽取文本
-        page_width = page.rect.width
-        midpoint = page_width / 2
-
-        # 把左右边栏的块分别放到两个列表中
-        left_blocks = [b for b in text_blocks if b[2] < midpoint + 20]
-        right_blocks = [b for b in text_blocks if b[0] >= midpoint - 20]
-
-        # 双栏布局判定标准：左栏至少有 2 个文本块、右栏至少有 2 个文本块，且右栏的文本块数量占总文本块的比例超过 30%
-        # 说明：这个可以根据具体情况进行调整（这段代码属于硬代码，不够优雅但对我来说暂时也找不到更好的做法了）
-        is_two_column = (
-                len(left_blocks) >= 2 and len(right_blocks) >= 2
-                and len(right_blocks) / max(len(text_blocks), 1) > 0.3
-        )
-
-        if is_two_column:
-            left_sorted = sorted(left_blocks, key=lambda b: b[1])
-            right_sorted = sorted(right_blocks, key=lambda b: b[1])
-            page_text = (
-                    '\n'.join(b[4].strip() for b in left_sorted if b[4].strip()) +
-                    '\n' +
-                    '\n'.join(b[4].strip() for b in right_sorted if b[4].strip())
+            page_width = page.rect.width
+            midpoint = page_width / 2
+            # 左右栏使用互不重叠的区域，跨栏文本单独保留，避免重复提取。
+            left_blocks = [b for b in text_blocks if b[2] <= midpoint]
+            right_blocks = [b for b in text_blocks if b[0] >= midpoint]
+            spanning_blocks = [b for b in text_blocks if b[0] < midpoint < b[2]]
+            is_two_column = (
+                    len(left_blocks) >= 2
+                    and len(right_blocks) >= 2
+                    and len(right_blocks) / max(len(text_blocks), 1) > 0.3
             )
-        else:
-            sorted_blocks = sorted(text_blocks, key=lambda b: b[1])
-            page_text = '\n'.join(b[4].strip() for b in sorted_blocks if b[4].strip())
 
-        all_text_parts.append(page_text)
+            if is_two_column:
+                left_sorted = sorted(left_blocks, key=lambda b: (b[1], b[0]))
+                right_sorted = sorted(right_blocks, key=lambda b: (b[1], b[0]))
+                spanning_sorted = sorted(spanning_blocks, key=lambda b: (b[1], b[0]))
+                ordered_blocks = spanning_sorted + left_sorted + right_sorted
+            else:
+                ordered_blocks = sorted(text_blocks, key=lambda b: (b[1], b[0]))
 
-    pages.close()
+            page_text = '\n'.join(b[4].strip() for b in ordered_blocks)
+            if page_text:
+                all_text_parts.append(page_text)
 
     raw_text = '\n\n---PAGE BREAK---\n\n'.join(all_text_parts)
     return {'raw_text': raw_text, 'page_count': page_count}
@@ -90,8 +83,12 @@ async def extract_text_node(state: ResumeState) -> dict:
         result = await asyncio.to_thread(_sync_extract_text, pdf_path)
         raw_text, page_count = result['raw_text'], result['page_count']
 
-        if len(raw_text.strip()) < 200:
-            logger.warning(f'extract_text.text_too_short | length={len(raw_text.strip())}')
+        text_length = len(raw_text.strip())
+        if text_length < config.resume_min_text_chars:
+            raise FileParseError(
+                'PDF 未提取到足够的文本，可能是扫描件或图片简历；请先进行 OCR 后再提交。',
+                details={'text_length': text_length, 'page_count': page_count},
+            )
 
         logger.debug(f'extract_text.done | page={page_count}, length={len(raw_text)}')
         return result
@@ -100,38 +97,99 @@ async def extract_text_node(state: ResumeState) -> dict:
         raise
 
 
-async def extract_structured_node(state: ResumeState) -> dict:
-    """用大模型把原始文本提取成结构化简历"""
-    raw_text = state['raw_text']
-    # 超长截断 - 这里的字面常量最好放到配置文件中（方便维护）
-    text_for_llm = raw_text[:4000] if len(raw_text) > 4000 else raw_text
-    prompt = EXTRACT_STRUCTURED_PROMPT.format(resume_text=text_for_llm)
+def _split_resume_text(raw_text: str) -> list[str]:
+    """按固定窗口分段并保留重叠内容，避免长简历被静默截断。"""
+    chunk_size = config.resume_chunk_size
+    overlap = min(config.resume_chunk_overlap, chunk_size // 3)
+    step = chunk_size - overlap
+    return [raw_text[start:start + chunk_size] for start in range(0, len(raw_text), step)]
 
-    structured_llm = get_structured_llm(current_agent_type, ResumeStructured)
 
-    structured = None
-    for attempt in range(2):
+async def _invoke_structured_with_retry(
+        schema: type[BaseModel],
+        prompt: str,
+        event_name: str,
+) -> BaseModel | None:
+    """执行结构化模型调用；最终失败返回 None，由业务节点生成明确的降级结果。"""
+    for attempt in range(config.llm_max_attempts):
         try:
-            structured = await structured_llm.ainvoke([
+            structured_llm = get_structured_llm(current_agent_type, schema)
+            result = await structured_llm.ainvoke([
                 SystemMessage(content=SYSTEM_PROMPT),
                 HumanMessage(content=prompt),
             ])
-            if not structured:
+            if result is None:
                 raise ValueError('structured output returned None')
-            break
+            return result
         except Exception as e:
-            if attempt < 2:
-                logger.warning(f'extract_structured.retry | {e}')
+            is_last_attempt = attempt + 1 >= config.llm_max_attempts
+            log = logger.error if is_last_attempt else logger.warning
+            log(f'{event_name}.attempt_failed | attempt={attempt + 1} | {e}')
+            if not is_last_attempt:
                 await asyncio.sleep(1)
-            else:
-                logger.warning(f'extract_structured.failed | {e}')
-                raise
+    return None
 
-    if not structured:
-        structured = ResumeStructured(name='未能提取')
 
-    logger.debug(f'extract_structured.done | name={structured.name} | projects={len(structured.projects)}')
-    return {'structured': structured}
+def _merge_structured(results: list[ResumeStructured]) -> ResumeStructured:
+    """合并各文本片段的结构化结果，并去除重叠片段带来的重复项。"""
+    merged = ResumeStructured(name='')
+    for result in results:
+        for field in ('name', 'phone', 'email', 'target_position'):
+            if not getattr(merged, field) and getattr(result, field):
+                setattr(merged, field, getattr(result, field))
+
+        for field in ('education', 'projects', 'work_experience'):
+            existing = {item.model_dump_json() for item in getattr(merged, field)}
+            for item in getattr(result, field):
+                serialized = item.model_dump_json()
+                if serialized not in existing:
+                    getattr(merged, field).append(item)
+                    existing.add(serialized)
+
+        merged.skills_list.extend(result.skills_list)
+        merged.certificates.extend(result.certificates)
+        if result.skills_raw:
+            merged.skills_raw = '\n'.join(filter(None, [merged.skills_raw, result.skills_raw]))
+        if result.self_intro:
+            merged.self_intro = '\n'.join(filter(None, [merged.self_intro, result.self_intro]))
+
+    merged.skills_list = list(dict.fromkeys(merged.skills_list))
+    merged.certificates = list(dict.fromkeys(merged.certificates))
+    return merged
+
+
+async def extract_structured_node(state: ResumeState) -> dict:
+    """分段提取长简历，再合并为完整的结构化简历。"""
+    raw_text = state['raw_text']
+    chunks = _split_resume_text(raw_text)
+    results: list[ResumeStructured] = []
+    failed_chunks = 0
+
+    for index, chunk in enumerate(chunks, start=1):
+        prefix = f'这是长简历的第 {index}/{len(chunks)} 个片段，请只提取当前片段中的信息。\n' if len(chunks) > 1 else ''
+        prompt = prefix + EXTRACT_STRUCTURED_PROMPT.format(resume_text=chunk)
+        result = await _invoke_structured_with_retry(
+            ResumeStructured,
+            prompt,
+            'extract_structured',
+        )
+        if isinstance(result, ResumeStructured):
+            results.append(result)
+        else:
+            failed_chunks += 1
+
+    if not results:
+        raise LLMAPIError('简历结构化提取全部失败，请稍后重试。')
+    structured = _merge_structured(results)
+
+    logger.debug(
+        f'extract_structured.done | chunks={len(chunks)} | failed={failed_chunks} '
+        f'| projects={len(structured.projects)}'
+    )
+    output = {'structured': structured}
+    if failed_chunks:
+        output['fallback_used'] = True
+    return output
 
 
 # 评审的六个维度的定义
@@ -181,52 +239,46 @@ def _empty_dimension_score(dim_info: dict) -> DimensionScore:
 
 
 async def run_six_dimensions_node(state: ResumeState) -> dict:
-    """六维度并行评审"""
+    """六维度并行评审，通过信号量限制模型请求并发。"""
     structured: ResumeStructured | None = state.get('structured')
     structured_summary = structured.model_dump_json() if structured else ''
+    semaphore = asyncio.Semaphore(config.resume_review_concurrency)
 
-    async def review_one_dimension(dim_info: dict) -> DimensionScore:
-        """评审单个维度"""
-        # 通过 dim_info['name'] 获取评审维度的名字，再获取对应的提示词
+    async def review_one_dimension(dim_info: dict) -> tuple[DimensionScore, bool]:
         prompt_template = DIMENSION_REVIEW_PROMPTS[dim_info['name']]
-
         prompt = prompt_template.format(
             structured_summary=structured_summary,
             focus=dim_info['focus'],
         )
+        async with semaphore:
+            result = await _invoke_structured_with_retry(
+                DimensionScore,
+                prompt,
+                f"six_dimensions.{dim_info['name']}",
+            )
+        if not isinstance(result, DimensionScore):
+            return _empty_dimension_score(dim_info), True
 
-        # 如果调用大模型评分失败就返回默认分数
-        dim_score = _empty_dimension_score(dim_info)
-        for attempt in range(2):
-            try:
-                structured_llm = get_structured_llm(current_agent_type, DimensionScore)
-                dim_score = await structured_llm.ainvoke([
-                    SystemMessage(content=SYSTEM_PROMPT),
-                    HumanMessage(content=prompt),
-                ])  # type: DimensionScore
-                dim_score.dimension = dim_info['name']
-                dim_score.weight = dim_info['weight']
-            except Exception as e:
-                if attempt < 2:
-                    logger.warning(f'six_dimensions.dimension_retry | {e}')
-                    await asyncio.sleep(1)
-                else:
-                    logger.warning('six_dimensions.dimension_failed')
-                    raise
-        return dim_score
+        result.dimension = dim_info['name']
+        result.weight = dim_info['weight']
+        return result, False
 
-    # 通过 asyncio.gather 六个协程对象分别给六个维度打分最后获得一个列表
     tasks = [review_one_dimension(dim_info) for dim_info in SIX_DIMENSIONS]
-    dimension_scores = await asyncio.gather(*tasks)
-
-    # 计算带权重的总分数
+    review_results = await asyncio.gather(*tasks)
+    if all(item[1] for item in review_results):
+        raise LLMAPIError('六个简历评审维度均执行失败，请稍后重试。')
+    dimension_scores = [item[0] for item in review_results]
+    fallback_used = state.get('fallback_used', False) or any(item[1] for item in review_results)
     weighted_score = sum(d.score * d.weight for d in dimension_scores)
-    logger.debug('six_dimensions.done')
+    logger.debug(f'six_dimensions.done | fallback_used={fallback_used}')
 
-    return {
+    output = {
         'dimension_scores': dimension_scores,
         'weighted_score': round(weighted_score, 2),
     }
+    if fallback_used:
+        output['fallback_used'] = True
+    return output
 
 
 async def diagnose_issues_node(state: ResumeState) -> dict:
@@ -264,11 +316,12 @@ async def diagnose_issues_node(state: ResumeState) -> dict:
     think_context = f'\n\n【诊断前宏观分析】\n{reasoning_trace}' if reasoning_trace else ''
 
     prompt = DIAGNOSE_ISSUES_PROMPT.format(
-        resume_text=raw_text[:4000],
+        resume_text=raw_text,
         structured_summary=structured_summary,
         raw_issues=raw_issues_text,
     ) + think_context
 
+    fallback_used = state.get('fallback_used', False)
     try:
         structured_llm = get_structured_llm(current_agent_type, IssueList)
         result = await structured_llm.ainvoke([
@@ -278,6 +331,7 @@ async def diagnose_issues_node(state: ResumeState) -> dict:
         issues = result.items
     except Exception as e:
         logger.warning(f'diagnose_issues.failed | {e}')
+        fallback_used = True
         issues = [
             IssueItem(
                 priority='medium',
@@ -294,7 +348,10 @@ async def diagnose_issues_node(state: ResumeState) -> dict:
     # 列表就地排序操作（按照问题优先级排序）
     issues.sort(key=lambda x: priority_order.get(x.priority, 2))
     logger.debug(f'diagnose_issues.done | issues={len(issues)} | high={sum(i.priority == 'high' for i in issues)}')
-    return {'issues': issues}
+    output = {'issues': issues}
+    if fallback_used:
+        output['fallback_used'] = True
+    return output
 
 
 async def generate_summary_node(state: ResumeState) -> dict:
@@ -313,7 +370,7 @@ async def generate_summary_node(state: ResumeState) -> dict:
         for dim_score in dimension_scores
     )
 
-    target_position = getattr(structured, 'target_position', '程序员')
+    target_position = (structured.target_position if structured else '') or '目标岗位'
     prompt = GENERATE_SUMMARY_PROMPT.format(
         structured_summary=structured_summary,
         scores_summary=scores_text,
@@ -322,34 +379,27 @@ async def generate_summary_node(state: ResumeState) -> dict:
         target_position=target_position,
     )
 
-    structured_llm = get_structured_llm(current_agent_type, ResumeSummary)
-
-    resume_summary = None
-    for attempt in range(2):
-        try:
-            resume_summary = await structured_llm.ainvoke([
-                SystemMessage(content=SYSTEM_PROMPT),
-                HumanMessage(content=prompt),
-            ])
-            break
-        except Exception as e:
-            if attempt < 2:
-                logger.warning(f'generate_summary.retry | {e}')
-                await asyncio.sleep(1)
-            else:
-                logger.warning(f'generate_summary.failed | {e}')
-                raise
-
-    if not resume_summary:
+    result = await _invoke_structured_with_retry(
+        ResumeSummary,
+        prompt,
+        'generate_summary',
+    )
+    fallback_used = state.get('fallback_used', False) or not isinstance(result, ResumeSummary)
+    if isinstance(result, ResumeSummary):
+        resume_summary = result
+    else:
         resume_summary = ResumeSummary(
-            highlights=['简历内容已完整提交'],
+            highlights=[],
             core_improvements=high_issues[:2] if high_issues else ['请参考各维度建议修改'],
-            overall_comment=f'综合评分 {round(weighted_score, 1)} 分，请参考各维度详细反馈。',
+            overall_comment=f'综合评分 {round(weighted_score, 1)} 分；模型总结暂不可用，请参考各维度详细反馈。',
             fit_assessment='与目标岗位匹配度评估暂不可用'
         )
 
     logger.debug(f'generate_summary.done | highlights={len(resume_summary.highlights)}')
-    return {'summary': resume_summary}
+    output = {'summary': resume_summary}
+    if fallback_used:
+        output['fallback_used'] = True
+    return output
 
 
 async def save_results_node(state: ResumeState) -> dict:
@@ -374,9 +424,10 @@ async def save_results_node(state: ResumeState) -> dict:
         'summary': summary_data,
     }
 
+    fallback_used = state.get('fallback_used', False)
     async with async_session_factory() as session:
         async with session.begin():
-            await session.execute(
+            result = await session.execute(
                 text(
                     '''
                     UPDATE resume_reviews
@@ -386,53 +437,30 @@ async def save_results_node(state: ResumeState) -> dict:
                          , issues          = :issues
                          , summary         = :summary
                          , status          = 'done'
+                         , fallback_used   = :fallback_used
+                         , error_msg       = ''
                      WHERE id = :review_id
+                       AND tenant_id = :tenant_id
+                       AND student_id = :student_id
                     '''
                 ),
                 {
                     'structured_data': structured_data,
                     'weighted_score': state.get('weighted_score', 0),
                     'scores': dimension_scores_data,
-                    'issues':  issues_data,
+                    'issues': issues_data,
                     'summary': summary_data,
+                    'fallback_used': fallback_used,
                     'review_id': review_id,
+                    'tenant_id': state['tenant_id'],
+                    'student_id': state['student_id'],
                 },
             )
+            if result.rowcount != 1:
+                raise LookupError(f'评审记录不存在或不属于当前用户: {review_id}')
             logger.debug(f'save_results.db_written | review_id={review_id}')
 
-    return {'fallback_used': False, 'structured_output': structured_output}
-
-
-async def main():
-    import uuid6
-
-    review_id, student_id, resume_file_path = str(uuid6.uuid7()), 'student01', '个人简历.pdf'
-    # 工作流初始状态
-    resume_state = ResumeState(
-        review_id=review_id,
-        student_id=student_id,
-        pdf_local_path=resume_file_path
-    )
-    # 节点3
-    result = await extract_text_node(state=resume_state)
-    resume_state.update(result)
-    # 节点4
-    result = await extract_structured_node(state=resume_state)
-    resume_state.update(result)
-    # 节点5
-    result = await run_six_dimensions_node(state=resume_state)
-    resume_state.update(result)
-    # 节点6
-    result = await diagnose_issues_node(state=resume_state)
-    resume_state.update(result)
-    # 节点7
-    result = await generate_summary_node(state=resume_state)
-    resume_state.update(result)
-    # 节点8
-    result = await save_results_node(state=resume_state)
-    print(result)
-
-
-if __name__ == '__main__':
-    setup_logger(console_level='DEBUG')
-    asyncio.run(main())
+    output = {'structured_output': structured_output}
+    if fallback_used:
+        output['fallback_used'] = True
+    return output

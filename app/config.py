@@ -16,6 +16,13 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 class Settings(BaseSettings):
     """项目核心配置"""
 
+    # 应用与 HTTP 接口
+    app_name: str = 'AI Career Genie'
+    app_version: str = '0.1.0'
+    api_prefix: str = '/api'
+    cors_origins: list[str] = ['http://localhost:8000', 'http://127.0.0.1:8000']
+    static_dir: Path = BASE_DIR / 'app' / 'frontend'
+
     # PostgreSQL 相关配置
     db_host:     str = 'localhost'
     db_port:     int = 5433
@@ -86,10 +93,20 @@ class Settings(BaseSettings):
     refresh_token_cookie_path:     str = '/'
     refresh_token_cookie_domain:   str | None = None
 
-    # API 接口相关配置
-    max_pdf_size:          int = 20 * 1024 * 1024
+    # 简历评审配置
+    max_pdf_size: int = 20 * 1024 * 1024
     resume_review_timeout: int = 15 * 60
     default_reviews_count: int = 10
+    resume_upload_dir: Path = BASE_DIR / 'data' / 'resumes'
+    resume_chunk_size: int = Field(default=6000, gt=0)
+    resume_chunk_overlap: int = Field(default=400, ge=0)
+    resume_min_text_chars: int = Field(default=200, gt=0)
+    resume_review_concurrency: int = Field(default=2, ge=1, le=6)
+
+    # LLM 调用配置
+    llm_max_attempts: int = Field(default=2, ge=1, le=5)
+    llm_timeout_seconds: float = Field(default=120.0, gt=0)
+    llm_verify_ssl: bool = True
 
     # 文档切割相关配置
     chunk_size:     int = 512
