@@ -5,13 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>AI 职场精灵 ZHZS｜职位匹配与简历优化</title>
 <meta name="description" content="ZHZS 职场精灵：帮你匹配合适岗位、打磨简历，随时解答职场上的各种疑问。">
-<link rel="preconnect" href="https:xxx">
-<link rel="preconnect" href="https:xxx" crossorigin>
-<link href="https://xxx" rel="stylesheet">
 <!--
-  Reference: 
   绿色主题、简体中文单语言版本，助手名 ZHZS。
-  所有交互均为本地模拟，未接后端、未调用真实模型。
+  简历评审已接入后端 API；其他对话仍为本地演示。
   The mascot is an original inline SVG Tibetan fox, drawn to keep its signature
   square face, narrow squinting eyes and deadpan expression.
 -->
@@ -36,8 +32,9 @@
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{font-family:var(--font);color:var(--text);background:#fff;-webkit-font-smoothing:antialiased;overflow:hidden}
-button,textarea{font-family:inherit}
+button,textarea,input{font-family:inherit}
 button{cursor:pointer;border:0;background:none;color:inherit}
+button:disabled{cursor:not-allowed}
 a{color:inherit}
 svg{display:block}
 ::selection{background:#c4e9d4;color:#0a5c3c}
@@ -171,6 +168,32 @@ svg{display:block}
 .typing i:nth-child(2){animation-delay:.18s}
 .typing i:nth-child(3){animation-delay:.36s}
 @keyframes blink{0%,60%,100%{opacity:.25;transform:translateY(0)}30%{opacity:1;transform:translateY(-4px)}}
+.review-progress{display:flex;align-items:center;gap:12px;min-width:220px;color:var(--ai-text-descriptive)}
+.review-progress strong{font-size:14px;font-weight:600;color:var(--text)}
+.review-report{min-width:min(460px,100%)}
+.review-score{display:flex;align-items:center;gap:14px;margin:4px 0 16px;padding:14px;background:var(--ai-placeholder);border-radius:9px}
+.review-score .number{font-size:34px;line-height:1;font-weight:800;color:var(--ai-primary)}
+.review-score .label{font-size:13px;color:var(--ai-text-descriptive);margin-top:5px}
+.review-report h3{margin:18px 0 8px;font-size:15px;color:var(--ai-primary)}
+.review-report h3:first-child{margin-top:0}
+.review-report ul{margin:6px 0 12px;padding-left:20px}
+.review-report .notice{padding:9px 11px;border-radius:7px;background:#fff7e6;color:#8a5b16;font-size:13px}
+.review-report .error-text{color:#b23b3b}
+.dimension-card{padding:11px 0;border-bottom:1px solid var(--border)}
+.dimension-card:last-child{border-bottom:0}
+.dimension-head{display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:700}
+.dimension-head .points{color:var(--ai-primary);white-space:nowrap}
+.dimension-card .subhead{margin:8px 0 2px;font-size:12px;color:var(--ai-text-descriptive)}
+.dimension-card ul{margin:3px 0;font-size:13px}
+.issue-card{margin:8px 0;padding:11px 12px;border:1px solid var(--border);border-radius:8px;background:#fff}
+.issue-card .issue-top{display:flex;align-items:center;gap:8px;margin-bottom:5px}
+.priority{flex:0 0 auto;padding:1px 7px;border-radius:12px;font-size:11px;font-weight:700}
+.priority.high{background:#feecec;color:#b23232}
+.priority.medium{background:#fff4d9;color:#936000}
+.priority.low{background:#e9f6ee;color:#28754b}
+.issue-card .location{font-size:12px;color:var(--ai-text-descriptive);word-break:break-word}
+.issue-card p{margin:5px 0 0;font-size:13px}
+.review-meta{margin-top:14px;color:var(--ai-text-descriptive);font-size:12px;word-break:break-all}
 
 /* ---------- composer ---------- */
 .composer-wrap{position:sticky;bottom:0;margin-top:14px;padding:10px 20px 22px;background:linear-gradient(to bottom,rgba(255,255,255,0),#fff 22%)}
@@ -212,6 +235,23 @@ svg{display:block}
   box-shadow:0 6px 22px rgba(0,0,0,.2);opacity:0;pointer-events:none;transition:.25s
 }
 .toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* ---------- login ---------- */
+.login-dialog{width:min(400px,calc(100% - 32px));padding:0;border:1px solid var(--border);border-radius:14px;color:var(--text);box-shadow:0 20px 60px rgba(24,84,52,.22)}
+.login-dialog::backdrop{background:rgba(18,52,36,.42);backdrop-filter:blur(2px)}
+.login-box{padding:24px}
+.login-head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:8px}
+.login-head h2{margin:0;font-size:21px;color:var(--ai-primary)}
+.login-close{width:30px;height:30px;font-size:23px;color:var(--ai-text-descriptive);border-radius:7px}
+.login-close:hover{background:var(--ai-placeholder)}
+.login-tip{margin:0 0 18px;font-size:13px;line-height:1.6;color:var(--ai-text-descriptive)}
+.login-field{display:block;margin:12px 0;font-size:13px;font-weight:600}
+.login-field input{display:block;width:100%;margin-top:6px;padding:11px 12px;border:1px solid var(--border);border-radius:8px;outline:0;color:var(--text);font-size:15px;background:#fff}
+.login-field input:focus{border-color:var(--ai-primary);box-shadow:0 0 0 3px rgba(17,138,88,.1)}
+.login-error{min-height:20px;margin:4px 0 8px;color:#b23b3b;font-size:13px;line-height:1.5}
+.login-submit{width:100%;padding:11px 16px;border-radius:8px;background:var(--ai-primary);color:#fff;font-weight:700;box-shadow:var(--shadow)}
+.login-submit:hover{background:var(--ai-secondary-hover)}
+.login-submit:disabled{opacity:.55}
 
 /* ---------- responsive ---------- */
 @media (min-width:992px){
@@ -282,7 +322,7 @@ svg{display:block}
       </li>
       <li><a href="#" id="loginBtn">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M14 4h4a2 2 0 012 2v12a2 2 0 01-2 2h-4"/><path d="M10 16l4-4-4-4M14 12H3"/></svg>
-        <span>登录</span>
+        <span id="loginLabel">登录</span>
       </a></li>
     </ul>
   </aside>
@@ -345,7 +385,26 @@ svg{display:block}
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<input type="file" id="fileInput" accept=".pdf,.doc,.docx" hidden>
+
+<dialog class="login-dialog" id="loginDialog" aria-labelledby="loginTitle">
+  <form class="login-box" id="loginForm">
+    <div class="login-head">
+      <h2 id="loginTitle">登录后评审简历</h2>
+      <button class="login-close" id="closeLogin" type="button" aria-label="关闭登录窗口">&times;</button>
+    </div>
+    <p class="login-tip">登录信息仅用于获取本次会话的访问令牌，PDF 将上传至当前服务进行 AI 评审。</p>
+    <label class="login-field">用户名
+      <input id="username" name="username" type="text" autocomplete="username" minlength="4" maxlength="20" required>
+    </label>
+    <label class="login-field">密码
+      <input id="password" name="password" type="password" autocomplete="current-password" minlength="1" maxlength="128" required>
+    </label>
+    <div class="login-error" id="loginError" role="alert"></div>
+    <button class="login-submit" id="loginSubmit" type="submit">登录</button>
+  </form>
+</dialog>
+
+<input type="file" id="fileInput" accept=".pdf,application/pdf" hidden>
 
 <script>
 (function(){
@@ -388,14 +447,14 @@ svg{display:block}
     newChatTitle:"新开一段对话", placeholder:"想问 ZHZS 点什么？",
     hi:"嗨，", welcome:"我是 ZHZS，今天想聊点什么？",
     intro:"找岗位、改简历、职场里拿不准的事，尽管交给我。一时不知道怎么开口，就从下面挑个话题起个头。",
-    tnc:'*继续提问即表示你已阅读并同意 target="_blank" rel="noopener">隐私政策</a>及<a href=" " target="_blank" rel="noopener">条款与细则</a>。',
+    tnc:'*继续提问即表示你已阅读并同意<a href="#">隐私政策</a>及<a href="#">条款与细则</a>。',
     shortcuts:[
       "应聘厨师岗，这份简历该从哪里改起？",
       "想投主管职位，简历要怎么调整才更对路？",
       "打算往管理岗走，我该先掂量自己哪几项本事？",
       "简历已经备好了，传上去之后你能帮我做哪些优化？"
     ],
-    toast:{ polished:"提问已润色", login:"演示页面，暂未接入登录", archived:"演示页面里，归档对话只能查看", uploaded:"简历已附加" },
+    toast:{ polished:"提问已润色", loginRequired:"请先登录，再提交简历评审", loggedIn:"登录成功，正在提交简历", loggedOut:"已退出登录", archived:"演示页面里，归档对话只能查看", uploaded:"PDF 简历已附加，点击发送开始评审" },
     followups:["有哪些岗位跟我对得上？","这份简历还能怎么改？","接下来该怎么规划职业方向？"],
     reply:{
       jobsTitle:"照你的背景来看，这几个岗位最合适：",
@@ -405,7 +464,7 @@ svg{display:block}
       promoTitle:"往管理岗走，可以照这几步来：",
       promoItems:["先摸底：带人、跨部门推进、拍板担责，这三样到没到位。","主动接一个能算出成果的项目，从头跟到尾，把结果记下来。","让更多人看见你：带带新人，团队复盘时把结论讲出来。","找主管聊差距在哪，别只盯着头衔谈。"],
       uploadTitle:"把简历传上来，我会这样看：",
-      uploadBody:"点输入框左边的 +，挑一份 PDF、DOC 或 DOCX。我会看结构、关键词覆盖和岗位适配度，再给具体的改法。",
+      uploadBody:"点输入框左边的 +，选择一份 20 MB 以内的 PDF，再点击发送。登录后会调用真实简历评审接口，并展示六维评分、问题清单和改进建议。",
       defaultTitle:"行，这事咱们捋一捋。",
       defaultBody:"岗位匹配、简历优化、面试准备、职业规划都能聊。把目标岗位和行业告诉我，或者直接传简历，我给你更贴合的建议。"
     }
@@ -420,6 +479,11 @@ svg{display:block}
   /* ---------------- state ---------------- */
   const $ = id => document.getElementById(id);
   const state = { chats:[], activeId:null, file:null, seq:0, busy:false };
+  const TOKEN_KEY = "ai_career_access_token";
+  const MAX_PDF_SIZE = 20 * 1024 * 1024;
+  const REVIEW_TIMEOUT = 16 * 60 * 1000;
+  let accessToken = sessionStorage.getItem(TOKEN_KEY) || "";
+  let refreshPromise = null;
   const t = () => COPY;
 
   const app=$("app"), sidebar=$("sidebar"), scrim=$("scrim"), conversation=$("conversation");
@@ -441,6 +505,69 @@ svg{display:block}
     input.style.height=Math.min(input.scrollHeight,120)+"px";
   }
   function syncSend(){ sendBtn.disabled = !(input.value.trim() || state.file) || state.busy; }
+
+  /* ---------------- authentication and API ---------------- */
+  function updateLoginLabel(){ $("loginLabel").textContent=accessToken?"退出登录":"登录"; }
+  function setAccessToken(token){
+    accessToken=token||"";
+    if(accessToken) sessionStorage.setItem(TOKEN_KEY,accessToken);
+    else sessionStorage.removeItem(TOKEN_KEY);
+    updateLoginLabel();
+  }
+  function openLogin(){
+    $("loginError").textContent="";
+    const dialog=$("loginDialog");
+    if(typeof dialog.showModal==="function"){ if(!dialog.open) dialog.showModal(); }
+    else dialog.setAttribute("open","");
+    setTimeout(()=>$("username").focus(),80);
+  }
+  function closeLogin(){
+    const dialog=$("loginDialog");
+    if(typeof dialog.close==="function") dialog.close();
+    else dialog.removeAttribute("open");
+  }
+  async function parseResponse(response){
+    let payload={};
+    try{ payload=await response.json(); }catch(_){ /* 非 JSON 响应使用 HTTP 状态提示 */ }
+    if(!payload || typeof payload!=="object") payload={};
+    if(!response.ok || (typeof payload.code==="number" && payload.code!==0)){
+      const error=new Error(payload.message || `请求失败（HTTP ${response.status}）`);
+      error.status=response.status;
+      throw error;
+    }
+    return Object.prototype.hasOwnProperty.call(payload,"data")?payload.data:payload;
+  }
+  async function refreshAccessToken(){
+    if(!refreshPromise){
+      refreshPromise=(async()=>{
+        const response=await fetch("/api/refresh",{method:"POST",credentials:"same-origin"});
+        const data=await parseResponse(response);
+        if(!data.access_token) throw new Error("刷新令牌响应缺少 access_token");
+        setAccessToken(data.access_token);
+        return true;
+      })().catch(()=>{ setAccessToken(""); return false; })
+        .finally(()=>{ refreshPromise=null; });
+    }
+    return refreshPromise;
+  }
+  async function apiRequest(path,options={},allowRefresh=true){
+    const headers=new Headers(options.headers||{});
+    if(accessToken) headers.set("Authorization",`Bearer ${accessToken}`);
+    const response=await fetch(path,{...options,headers,credentials:"same-origin"});
+    if(response.status===401 && allowRefresh && path!=="/api/login" && path!=="/api/refresh"){
+      if(await refreshAccessToken()) return apiRequest(path,options,false);
+    }
+    if(response.status===401) setAccessToken("");
+    return parseResponse(response);
+  }
+  function delay(ms){ return new Promise(resolve=>setTimeout(resolve,ms)); }
+  function refreshVisibleChat(chatId){
+    if(state.activeId===chatId) rebuildMessages();
+  }
+  function replaceMessage(chat,target,replacement){
+    const index=chat.messages.indexOf(target);
+    if(index>=0) chat.messages.splice(index,1,replacement);
+  }
 
   /* ---------------- render static copy ---------------- */
   function renderCopy(){
@@ -493,7 +620,8 @@ svg{display:block}
       }
       row.appendChild(b);
     }else if(m.typing){
-      row.innerHTML=`<div class="ai-msg"><span class="ai-avatar">${foxSVG}</span><div class="ai-content"><div class="typing"><i></i><i></i><i></i></div></div></div>`;
+      const progress=m.status?`<div class="review-progress"><div class="typing"><i></i><i></i><i></i></div><strong>${esc(m.status)}</strong></div>`:`<div class="typing"><i></i><i></i><i></i></div>`;
+      row.innerHTML=`<div class="ai-msg"><span class="ai-avatar">${foxSVG}</span><div class="ai-content">${progress}</div></div>`;
     }else{
       const wrap=document.createElement("div");
       wrap.className="ai-msg";
@@ -540,6 +668,120 @@ svg{display:block}
     return `<p class="lead">${esc(d.defaultTitle)}</p><p>${esc(d.defaultBody)}</p>${tail}`;
   }
 
+  /* ---------------- resume review API ---------------- */
+  function htmlList(items,emptyText){
+    return Array.isArray(items) && items.length
+      ? `<ul>${items.map(item=>`<li>${esc(item)}</li>`).join("")}</ul>`
+      : `<p>${esc(emptyText)}</p>`;
+  }
+  function buildReviewReport(data){
+    const summary=data.summary||{};
+    const structured=data.structured_data||{};
+    const scores=Array.isArray(data.scores)?data.scores:[];
+    const issues=Array.isArray(data.issues)?data.issues:[];
+    const numericScore=Number(data.weighted_score);
+    const scoreText=Number.isFinite(numericScore)?numericScore.toFixed(1):"--";
+    const profile=[structured.name,structured.target_position].filter(Boolean).join(" · ");
+    const dimensions=scores.length?scores.map(item=>{
+      const value=Number(item.score);
+      return `<div class="dimension-card">
+        <div class="dimension-head"><span>${esc(item.dimension||"评审维度")}</span><span class="points">${Number.isFinite(value)?esc(value):"--"} / 100</span></div>
+        <div class="subhead">发现的问题</div>${htmlList(item.issues,"未发现明显问题")}
+        <div class="subhead">改进建议</div>${htmlList(item.suggestions,"暂无补充建议")}
+      </div>`;
+    }).join(""):"<p>暂无维度评分。</p>";
+    const issueCards=issues.length?issues.map(item=>{
+      const priority=["high","medium","low"].includes(item.priority)?item.priority:"medium";
+      const priorityText={high:"高优先级",medium:"中优先级",low:"低优先级"}[priority];
+      return `<div class="issue-card">
+        <div class="issue-top"><span class="priority ${priority}">${priorityText}</span><strong>${esc(item.dimension||"简历问题")}</strong></div>
+        ${item.location?`<div class="location">位置：${esc(item.location)}</div>`:""}
+        <p>${esc(item.description||"")}</p>
+        ${item.suggestion?`<p><strong>建议：</strong>${esc(item.suggestion)}</p>`:""}
+      </div>`;
+    }).join(""):"<p>未返回单独的问题清单。</p>";
+    return `<div class="review-report">
+      <p class="lead">简历评审完成</p>
+      ${data.fallback_used?`<p class="notice">部分模型调用未成功，本报告包含降级结果，请结合原文核对。</p>`:""}
+      <div class="review-score"><span class="number">${scoreText}</span><div><strong>综合加权得分</strong><div class="label">满分 100 分${profile?` · ${esc(profile)}`:""}</div></div></div>
+      ${summary.overall_comment?`<p>${esc(summary.overall_comment)}</p>`:""}
+      ${summary.fit_assessment?`<p><strong>岗位匹配：</strong>${esc(summary.fit_assessment)}</p>`:""}
+      <h3>核心亮点</h3>${htmlList(summary.highlights,"暂无核心亮点总结")}
+      <h3>优先改进方向</h3>${htmlList(summary.core_improvements,"暂无优先改进建议")}
+      <h3>六维评审</h3>${dimensions}
+      <h3>问题清单</h3>${issueCards}
+      <div class="review-meta">评审编号：${esc(data.id||"")}</div>
+    </div>`;
+  }
+  function buildReviewError(message,reviewId){
+    return `<div class="review-report"><p class="lead error-text">简历评审未完成</p><p>${esc(message||"服务暂时不可用，请稍后重试。")}</p><p>请重新选择 PDF 后再次提交；若问题持续，请检查登录状态和后端服务。</p>${reviewId?`<div class="review-meta">评审编号：${esc(reviewId)}</div>`:""}</div>`;
+  }
+  function failReview(chatId,pending,error,reviewId){
+    const chat=state.chats.find(item=>item.id===chatId);
+    if(!chat) return;
+    replaceMessage(chat,pending,{role:"ai",html:buildReviewError(error.message,reviewId)});
+    refreshVisibleChat(chatId);
+    showToast(error.status===401?"登录已失效，请重新登录":"简历评审失败");
+  }
+  async function pollResumeReview(chatId,reviewId,pending){
+    const chat=state.chats.find(item=>item.id===chatId);
+    if(!chat) return;
+    const deadline=Date.now()+REVIEW_TIMEOUT;
+    let networkErrors=0;
+    try{
+      while(Date.now()<deadline){
+        await delay(2000);
+        let data;
+        try{
+          data=await apiRequest(`/api/resumes/reviews/${encodeURIComponent(reviewId)}`);
+          networkErrors=0;
+        }catch(error){
+          if(error.status===401 || ++networkErrors>=3) throw error;
+          pending.status="网络连接波动，正在重试查询…";
+          refreshVisibleChat(chatId);
+          continue;
+        }
+        if(data.status==="done"){
+          replaceMessage(chat,pending,{role:"ai",html:buildReviewReport(data)});
+          refreshVisibleChat(chatId);
+          showToast("简历评审完成");
+          return;
+        }
+        if(data.status==="failed") throw new Error(data.error_msg||"后端评审任务执行失败");
+        pending.status=data.status==="processing"?"AI 正在进行六维评审，请稍候…":"评审任务已创建，正在等待处理…";
+        refreshVisibleChat(chatId);
+      }
+      throw new Error("等待评审结果超时，请稍后重新提交或联系管理员查询任务");
+    }catch(error){
+      failReview(chatId,pending,error,reviewId);
+    }
+  }
+  async function submitResumeReview(chatId,file,pending){
+    const chat=state.chats.find(item=>item.id===chatId);
+    if(!chat) return;
+    let reviewId="";
+    try{
+      pending.status="正在安全上传 PDF…";
+      refreshVisibleChat(chatId);
+      const form=new FormData();
+      form.append("resume",file,file.name);
+      const created=await apiRequest("/api/resumes/reviews",{method:"POST",body:form});
+      if(!created||!created.id) throw new Error("创建评审任务的响应缺少任务 ID");
+      reviewId=created.id;
+      chat.reviewId=reviewId;
+      pending.status="上传成功，AI 正在进行六维评审…";
+      state.busy=false;
+      syncSend();
+      refreshVisibleChat(chatId);
+      await pollResumeReview(chatId,reviewId,pending);
+    }catch(error){
+      failReview(chatId,pending,error,reviewId);
+    }finally{
+      state.busy=false;
+      syncSend();
+    }
+  }
+
   /* ---------------- chat actions ---------------- */
   function createChat(){
     const id="c"+(++state.seq);
@@ -553,11 +795,17 @@ svg{display:block}
 
   function sendMessage(){
     const text=input.value.trim();
-    if((!text && !state.file) || state.busy) return;
+    const file=state.file;
+    if((!text && !file) || state.busy) return;
+    if(file && !accessToken){
+      openLogin();
+      showToast(t().toast.loginRequired);
+      return;
+    }
     let c=activeChat();
     if(!c){ createChat(); c=activeChat(); }
 
-    const attached=state.file?state.file.name:null;
+    const attached=file?file.name:null;
     c.messages.push({role:"user",text,file:attached});
     if(!attached) c.title=(text||t().newChatTitle).slice(0,42);
     else if(!text) c.title="简历分析 · "+attached.slice(0,22);
@@ -566,17 +814,21 @@ svg{display:block}
     input.value=""; autoResize();
     state.file=null; renderFileChip();
     state.busy=true; syncSend();
-    c.messages.push({role:"ai",typing:true});
+    const pending={role:"ai",typing:true,status:file?"准备提交简历评审…":""};
+    c.messages.push(pending);
     renderChatList(); rebuildMessages();
 
     const chatId=c.id, payload=text||attached||"";
+    if(file){
+      submitResumeReview(chatId,file,pending);
+      return;
+    }
     setTimeout(()=>{
       const chat=state.chats.find(x=>x.id===chatId);
       if(!chat) return;
-      const idx=chat.messages.findIndex(m=>m.typing);
-      if(idx>=0) chat.messages.splice(idx,1,{role:"ai",q:payload});
+      replaceMessage(chat,pending,{role:"ai",q:payload});
       state.busy=false; syncSend();
-      if(state.activeId===chatId) rebuildMessages();
+      refreshVisibleChat(chatId);
     },1100);
   }
 
@@ -622,7 +874,47 @@ svg{display:block}
   document.querySelectorAll("[data-archived]").forEach(a=>a.addEventListener("click",e=>{
     e.preventDefault(); showToast(t().toast.archived); closeSidebar();
   }));
-  $("loginBtn").addEventListener("click",e=>{e.preventDefault();showToast(t().toast.login);});
+  $("loginBtn").addEventListener("click",async e=>{
+    e.preventDefault();
+    if(!accessToken){ openLogin(); return; }
+    try{
+      await fetch("/api/logout",{
+        method:"POST",
+        headers:{Authorization:`Bearer ${accessToken}`},
+        credentials:"same-origin"
+      });
+    }catch(_){ /* 网络异常时仍清除当前浏览器中的令牌 */ }
+    finally{
+      setAccessToken("");
+      showToast(t().toast.loggedOut);
+    }
+  });
+  $("closeLogin").addEventListener("click",closeLogin);
+  $("loginForm").addEventListener("submit",async e=>{
+    e.preventDefault();
+    const submit=$("loginSubmit"), errorBox=$("loginError");
+    errorBox.textContent="";
+    submit.disabled=true;
+    submit.textContent="登录中…";
+    try{
+      const data=await apiRequest("/api/login",{
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({username:$("username").value.trim(),password:$("password").value})
+      });
+      if(!data||!data.access_token) throw new Error("登录响应缺少 access_token");
+      setAccessToken(data.access_token);
+      $("password").value="";
+      closeLogin();
+      showToast(state.file?t().toast.loggedIn:"登录成功");
+      if(state.file) sendMessage();
+    }catch(error){
+      errorBox.textContent=error.message||"登录失败，请稍后重试";
+    }finally{
+      submit.disabled=false;
+      submit.textContent="登录";
+    }
+  });
 
   /* ---------------- composer ---------------- */
   shortcuts.addEventListener("click",e=>{
@@ -639,7 +931,9 @@ svg{display:block}
   fileInput.addEventListener("change",()=>{
     if(!fileInput.files.length) return;
     const f=fileInput.files[0];
-    if(!/\.(pdf|doc|docx)$/i.test(f.name)){ showToast("只支持 PDF / DOC / DOCX 格式"); fileInput.value=""; return; }
+    if(!/\.pdf$/i.test(f.name)){ showToast("简历评审仅支持 PDF 格式"); fileInput.value=""; return; }
+    if(!f.size){ showToast("不能上传空文件"); fileInput.value=""; return; }
+    if(f.size>MAX_PDF_SIZE){ showToast("PDF 文件不能超过 20 MB"); fileInput.value=""; return; }
     state.file=f; renderFileChip(); showToast(t().toast.uploaded); fileInput.value="";
   });
   $("removeFile").addEventListener("click",()=>{state.file=null;renderFileChip();});
@@ -656,6 +950,7 @@ svg{display:block}
   $("heroAvatar").innerHTML=foxSVG;
   $("logoMark").innerHTML=foxSVG;
   renderCopy();
+  updateLoginLabel();
   createChat();
 
   // honour ?prefill=... just like the reference URL

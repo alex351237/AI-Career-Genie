@@ -207,7 +207,7 @@ python -m pip install -r requirements.txt
 cp .env.example .env
 ```
 
-编辑 `.env`，填写数据库密码、Redis 密码、模型 API Key 和 JWT 密钥。不要直接提交真实凭据。
+编辑 `.env`，填写数据库密码、Redis 密码、模型 API Key 和 JWT 密钥。`JWT_SECRET_KEY` 必须是至少 32 字节的随机值，示例密钥会被拒绝。生产环境必须设置 `APP_ENV=production` 和 `REFRESH_TOKEN_COOKIE_SECURE=true`。不要直接提交真实凭据。
 
 ### 3. 准备基础设施
 
@@ -266,7 +266,11 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 | `REDIS_HOST`、`REDIS_PORT`、`REDIS_DB` | Redis 连接信息 |
 | `DEEPSEEK_API_KEY` | DeepSeek API Key |
 | `OPENAI_API_KEY` | OpenAI 兼容接口 API Key |
-| `JWT_SECRET_KEY` | JWT 签名密钥，应使用足够长的随机字符串 |
+| `JWT_SECRET_KEY` | JWT 签名密钥，至少 32 字节且不能使用示例值 |
+| `APP_ENV` | `development`、`test` 或 `production`，默认为开发环境 |
+| `REFRESH_TOKEN_COOKIE_SECURE` | 生产环境必须为 `true` |
+| `LOGIN_RATE_LIMIT_ATTEMPTS`、`LOGIN_RATE_LIMIT_WINDOW_SECONDS` | 登录限流次数与窗口，默认 5 次 / 300 秒 |
+| `REFRESH_RATE_LIMIT_ATTEMPTS`、`REFRESH_RATE_LIMIT_WINDOW_SECONDS` | 刷新限流次数与窗口，默认 20 次 / 60 秒 |
 | `TAVILY_API_KEY`、`ANYSEARCH_API_KEY` | Web 搜索服务凭据 |
 | `MILVUS_HOST`、`MILVUS_PORT` | Milvus 连接信息 |
 
@@ -278,7 +282,10 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `POST` | `/api/login` | 登录并获取 Access Token |
+| `POST` | `/api/login` | 登录并获取 Access Token，通过 HttpOnly Cookie 写入 Refresh Token |
+| `POST` | `/api/refresh` | 原子轮换 Refresh Token 并签发新 Access Token |
+| `POST` | `/api/logout` | 删除 Refresh Token 并将当前 Access Token 加入黑名单 |
+| `GET` | `/api/me` | 查询当前认证用户及其最新角色、租户状态 |
 | `POST` | `/api/resumes/reviews` | 以 `multipart/form-data` 上传字段 `resume`，创建评审任务 |
 | `GET` | `/api/resumes/reviews/{review_id}` | 查询当前用户的评审状态与结果 |
 

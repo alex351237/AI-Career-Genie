@@ -6,7 +6,7 @@ describe:
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine.url import URL
 
@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     # 应用与 HTTP 接口
     app_name: str = 'AI Career Genie'
     app_version: str = '0.1.0'
+    app_env: Literal['development', 'test', 'production'] = 'development'
     api_prefix: str = '/api'
     cors_origins: list[str] = ['http://localhost:8000', 'http://127.0.0.1:8000']
     static_dir: Path = BASE_DIR / 'app' / 'frontend'
@@ -82,9 +83,17 @@ class Settings(BaseSettings):
 
     # JWT（身份验证） 相关配置
     jwt_secret_key:                  str = Field(..., validation_alias='JWT_SECRET_KEY')
-    jwt_algorithm:                   str = 'HS256'
-    jwt_access_token_expire_minutes: int = 15
-    jwt_refresh_token_expire_days:   int = 7
+    jwt_algorithm:                   Literal['HS256', 'HS384', 'HS512'] = 'HS256'
+    jwt_issuer:                      str = Field(default='ai-career-genie', min_length=1)
+    jwt_audience:                    str = Field(default='ai-career-genie-web', min_length=1)
+    jwt_access_token_expire_minutes: int = Field(default=15, gt=0)
+    jwt_refresh_token_expire_days:   int = Field(default=7, gt=0)
+
+    # 认证接口限流配置
+    login_rate_limit_attempts: int = Field(default=5, ge=1, le=100)
+    login_rate_limit_window_seconds: int = Field(default=300, ge=1)
+    refresh_rate_limit_attempts: int = Field(default=20, ge=1, le=200)
+    refresh_rate_limit_window_seconds: int = Field(default=60, ge=1)
 
     # Refresh Token Cookie 相关配置
     refresh_token_cookie_name:     str = 'refresh_token'
@@ -136,6 +145,21 @@ class Settings(BaseSettings):
 
     # 字符编码候选集
     candidate_encodings: list[str] = ['utf-8', 'utf-8-sig', 'gbk', 'gb2312', 'gb18030', 'big5']
+
+    @field_validator('jwt_secret_key')
+    @classmethod
+    def validate_jwt_secret_key(cls, value: str) -> str:
+        if len(value.encode('utf-8')) < 32 or value == 'please-change-me-to-a-long-random-string':
+            raise ValueError('JWT_SECRET_KEY 必须替换为至少 32 字节的随机密钥，不能使用示例值')
+        return value
+
+    @model_validator(mode='after')
+    def validate_cookie_security(self):
+        if self.refresh_token_cookie_samesite == 'none' and not self.refresh_token_cookie_secure:
+            raise ValueError('SameSite=None 的 Refresh Token Cookie 必须启用 Secure')
+        if self.app_env == 'production' and not self.refresh_token_cookie_secure:
+            raise ValueError('生产环境必须设置 REFRESH_TOKEN_COOKIE_SECURE=true')
+        return self
 
     model_config = SettingsConfigDict(
         env_file=str(BASE_DIR / '.env'),

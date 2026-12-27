@@ -10,11 +10,13 @@ describe:
 """
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, AsyncGenerator
+from uuid import UUID
 
 import redis.asyncio as aioredis
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from redis.asyncio import Redis
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import config
@@ -123,10 +125,45 @@ async def get_current_user(
             headers={'WWW-Authenticate': 'Bearer'},
         )
 
-    if not payload.get('user_id'):
+    user_id = payload.get('user_id')
+    if not user_id:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail='无效的凭证载荷',
         )
+    try:
+        user_uuid = UUID(str(user_id))
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail='无效的用户标识',
+        ) from None
 
+    # 每次鉴权读取用户当前状态，确保禁用/删除立即生效，并避免角色和租户长期滞留旧值。
+    async with async_session_factory() as session:
+        result = await session.execute(
+            text(
+                'SELECT role, tenant_id, is_active '
+                'FROM users WHERE id = :user_id LIMIT 1'
+            ),
+            {'user_id': str(user_uuid)},
+        )
+        row = result.fetchone()
+
+    if not row:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail='用户不存在',
+        )
+    if not row.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail='账号已被禁用，请联系管理员',
+        )
+
+    payload.update({
+        'user_id': str(user_uuid),
+        'role': row.role,
+        'tenant_id': row.tenant_id,
+    })
     return payload

@@ -9,8 +9,8 @@ from pwdlib import PasswordHash
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from backend.config import settings
-from backend.core.logger import logger, setup_logger
+from app.config import config
+from app.core.logger import logger, setup_logger
 
 SQL_INSERT_STMT = text(
     '''
@@ -18,16 +18,18 @@ SQL_INSERT_STMT = text(
         (id, tenant_id, username, email, password_hash, role)
     VALUES 
         (:id, :tenant_id, :username, :email, :password_hash, :role)
-    ON CONFLICT (tenant_id, email) DO NOTHING
+    ON CONFLICT DO NOTHING
     '''
 )
 
 
 async def seed_users():
-    """灌入 4 个测试账号"""
-    hasher = PasswordHash.recommended()
+    """在开发或测试环境灌入 5 个测试账号。"""
+    if config.app_env == 'production':
+        raise RuntimeError('禁止在生产环境写入固定密码的测试账号')
 
-    engine = create_async_engine(settings.database_uri)
+    hasher = PasswordHash.recommended()
+    engine = create_async_engine(config.database_uri)
     async_session_factory = async_sessionmaker(engine)
 
     logger.info('✅ 数据库连接成功，开始灌入测试账号')

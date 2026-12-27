@@ -9,6 +9,7 @@ import asyncio
 import secrets
 from datetime import datetime, timedelta, timezone
 from functools import partial
+from uuid import uuid4
 
 import jwt
 from pwdlib import PasswordHash
@@ -32,10 +33,18 @@ async def get_password_hash(password: str) -> str:
 
 
 def create_access_token(data: dict) -> str:
-    """生成 Access Token"""
+    """生成带必要声明和唯一标识的 Access Token。"""
     payload = data.copy()  # 将数据拷贝一份作为载荷（函数无副作用设计）
-    expire = datetime.now(timezone.utc) + timedelta(minutes=config.jwt_access_token_expire_minutes)
-    payload.update({'exp': expire, 'type': 'access'})
+    now = datetime.now(timezone.utc)
+    expire = now + timedelta(minutes=config.jwt_access_token_expire_minutes)
+    payload.update({
+        'exp': expire,
+        'iat': now,
+        'jti': uuid4().hex,
+        'iss': config.jwt_issuer,
+        'aud': config.jwt_audience,
+        'type': 'access',
+    })
     return jwt.encode(payload, config.jwt_secret_key, algorithm=config.jwt_algorithm)
 
 
@@ -47,7 +56,14 @@ def create_refresh_token() -> str:
 def decode_access_token(token: str) -> dict | None:
     """解码令牌"""
     try:
-        payload = jwt.decode(token, config.jwt_secret_key, algorithms=[config.jwt_algorithm])
+        payload = jwt.decode(
+            token,
+            config.jwt_secret_key,
+            algorithms=[config.jwt_algorithm],
+            issuer=config.jwt_issuer,
+            audience=config.jwt_audience,
+            require=['exp', 'iat', 'jti', 'iss', 'aud', 'type', 'user_id'],
+        )
         if payload.get('type') != 'access':
             return None
         return payload

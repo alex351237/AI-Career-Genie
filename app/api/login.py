@@ -4,12 +4,12 @@ login - 登录鉴权
 Author: alex
 Version: 0.0.1
 """
-import re
+import hashlib
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,35 +32,74 @@ router = APIRouter(prefix='/api', tags=['用户管理'])
 
 
 class UserLoginInfo(BaseModel):
-    """登录信息（登录请求的数据结构）"""
-    username: str
-    password: str
-
-    @field_validator('username')
-    @classmethod
-    def validate_username(cls, value):
-        if not re.fullmatch(r'\w{4,20}', value):
-            raise ValueError('无效的用户名')
-        return value
-
-    @field_validator('password')
-    @classmethod
-    def validate_strong_password(cls, value: str) -> str:
-        if not re.search(r'[A-Z]', value):
-            raise ValueError('密码必须包含至少一个大写字母')
-        if not re.search(r'[a-z]', value):
-            raise ValueError('密码必须包含至少一个小写字母')
-        if not re.search(r'\d', value):
-            raise ValueError('密码必须包含至少一个数字')
-        if not re.search(r'[@$!%*?&]', value):
-            raise ValueError('密码必须包含至少一个特殊字符 (@$!%*?&)')
-        return value
+    """登录只校验输入边界；密码强度规则属于注册和修改密码流程。"""
+    username: str = Field(pattern=r'^\w{4,20}$')
+    password: str = Field(min_length=1, max_length=128)
 
 
 class UserTokenResponse(BaseModel):
     """用户令牌信息（登录成功的数据结构）"""
     access_token: str
     token_type: str = 'bearer'
+
+
+async def _enforce_rate_limit(
+        redis_cli: Redis,
+        request: Request,
+        scope: str,
+        subject: str,
+        max_attempts: int,
+        window_seconds: int,
+) -> str:
+    """按客户端和主体限制尝试次数，返回成功登录后可清理的计数键。"""
+    client_host = request.client.host if request.client else 'unknown'
+    digest = hashlib.sha256(
+        f'{scope}:{client_host}:{subject}'.encode('utf-8')
+    ).hexdigest()
+    key = f'{config.redis_key_prefix}:rate_limit:{scope}:{digest}'
+    async with redis_cli.pipeline(transaction=True) as pipe:
+        pipe.incr(key)
+        # NX 保证只在首次尝试时设置过期时间，避免失败请求不断延长封禁窗口。
+        pipe.expire(key, window_seconds, nx=True)
+        attempts, _ = await pipe.execute()
+    if attempts > max_attempts:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail='尝试次数过多，请稍后再试',
+            headers={'Retry-After': str(window_seconds)},
+        )
+    return key
+
+
+async def _rotate_refresh_token(
+        redis_cli: Redis,
+        current_key: str,
+        new_key: str,
+        user_id: str,
+        expire_seconds: int,
+) -> None:
+    """以原子操作作废旧 Refresh Token 并写入新令牌，阻止并发重放。"""
+    script = '''
+    if redis.call('GET', KEYS[1]) ~= ARGV[1] then
+        return 0
+    end
+    redis.call('DEL', KEYS[1])
+    redis.call('SET', KEYS[2], ARGV[1], 'EX', ARGV[2])
+    return 1
+    '''
+    rotated = await redis_cli.eval(
+        script,
+        2,
+        current_key,
+        new_key,
+        user_id,
+        expire_seconds,
+    )
+    if rotated != 1:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail='Refresh Token 已使用或已失效',
+        )
 
 
 def _set_refresh_cookie(response: Response, refresh_token: str) -> None:
@@ -89,9 +128,18 @@ def _set_refresh_cookie(response: Response, refresh_token: str) -> None:
 async def login(
         user: UserLoginInfo,  # 注入用户登录信息（用户名和密码）
         response: Response,   # 注入 HTTP 响应对象（向浏览器写入 cookie 信息）
+        request: Request,
         db_session: AsyncSession = Depends(get_db_session),  # 显式注入数据库会话
         redis_cli: Redis = Depends(get_redis_client)         # 显式注入Redis连接
 ):
+    login_attempt_key = await _enforce_rate_limit(
+        redis_cli,
+        request,
+        'login',
+        user.username.lower(),
+        config.login_rate_limit_attempts,
+        config.login_rate_limit_window_seconds,
+    )
     result = await db_session.execute(
         text(
             'SELECT id '
@@ -129,6 +177,8 @@ async def login(
         ex=config.jwt_refresh_token_expire_days * 24 * 60 * 60
     )
 
+    # 登录成功后清除当前客户端与用户的失败计数。
+    await redis_cli.delete(login_attempt_key)
     # 将刷新令牌通过浏览器 cookie 进行保存（通过 HTTP 响应对象改写浏览器 cookie）
     _set_refresh_cookie(response, refresh_token)
     return UserTokenResponse(access_token=access_token)
@@ -147,6 +197,7 @@ async def get_me(current_user: dict = Depends(get_current_user)):
 @router.post('/refresh', response_model=UserTokenResponse)
 async def refresh(
         response: Response,
+        request: Request,
         refresh_token: str | None = Cookie(
             default=None,
             alias=config.refresh_token_cookie_name,
@@ -154,6 +205,14 @@ async def refresh(
         db_session: AsyncSession = Depends(get_db_session),
         redis_cli: Redis = Depends(get_redis_client)
 ):
+    await _enforce_rate_limit(
+        redis_cli,
+        request,
+        'refresh',
+        refresh_token or 'missing',
+        config.refresh_rate_limit_attempts,
+        config.refresh_rate_limit_window_seconds,
+    )
     if not refresh_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -188,17 +247,16 @@ async def refresh(
 
     payload = {'user_id': user_id, 'role': row.role, 'tenant_id': row.tenant_id}
 
-    await redis_cli.delete(current_key)
-
-    # 重新签发 Access Token 和 Refresh Token
+    # 重新签发 Access Token 和 Refresh Token；旧令牌核对、删除和新令牌写入必须原子完成。
     new_access_token = create_access_token(payload)
     new_refresh_token = create_refresh_token()
-
-    # Refresh Token 写入 Redis（将 Refresh Token 和用户 ID 关联，给 Access Token 续命）
-    await redis_cli.set(
-        f'{config.redis_key_prefix}:refresh_token:{new_refresh_token}',
+    new_key = f'{config.redis_key_prefix}:refresh_token:{new_refresh_token}'
+    await _rotate_refresh_token(
+        redis_cli,
+        current_key,
+        new_key,
         user_id,
-        ex=config.jwt_refresh_token_expire_days * 24 * 60 * 60
+        config.jwt_refresh_token_expire_days * 24 * 60 * 60,
     )
     # Refresh Token 写入浏览器 Cookie（续命和注销都要用到 Refresh Token）
     _set_refresh_cookie(response, new_refresh_token)
