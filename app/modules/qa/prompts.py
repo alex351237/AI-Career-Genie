@@ -1,7 +1,7 @@
 """
 prompts - 知识问题相关提示词
 
-Author: 骆昊
+Author: alex august
 Version: 0.0.1
 """
 

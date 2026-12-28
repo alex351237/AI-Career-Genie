@@ -1,12 +1,12 @@
 """
-Author  :Alex Aug
+Author: alex august
 Date    :2026/11/6 19:41
 describe:
 """
 """
 retry - 三层兜底重试
 
-Author: 骆昊
+Author: alex august
 Version: 0.0.1
 """
 import asyncio

@@ -1,7 +1,7 @@
 """
 init_milvus - 初始化向量数据库
 
-Author: alex
+Author: alex august
 Version: 0.0.1
 """
 from pymilvus import AsyncMilvusClient, DataType

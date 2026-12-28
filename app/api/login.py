@@ -1,7 +1,7 @@
 """
 login - 登录鉴权
 
-Author: alex
+Author: alex august
 Version: 0.0.1
 """
 import hashlib

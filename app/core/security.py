@@ -1,7 +1,7 @@
 """
 security - 密码哈希与 JWT 令牌
 
-Author  :Alex Aug
+Author: alex august
 Date    :2026/11/27
 describe:
 """

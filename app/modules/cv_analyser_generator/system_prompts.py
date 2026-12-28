@@ -1,7 +1,7 @@
 """
 prompts - 简历评审相关提示词
 
-Author: alex
+Author: alex august
 Version: 0.0.1
 """
 
@@ -18,7 +18,7 @@ EXTRACT_STRUCTURED_PROMPT = '''
 
 提取要求：
 - 完整保留项目描述的原始文字，不要改写或压缩
-- 技术栈列表每项单独一个（如 Spring Boot、MySQL，不合并）
+- 技术栈列表每项单独一个（如 Spring Boot、PostgreSQL，不合并）
 - 时间格式统一为 yyyy.MM - yyyy.MM（如写"至今"则保留"至今"）
 - 无法提取的字段填空字符串，不要填"未知"或"无"
 - 量化亮点：只提取含数字的句子（如"提升30%"、"10万DAU"）

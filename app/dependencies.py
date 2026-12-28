@@ -4,7 +4,7 @@ dependencies - 依赖注入
 经验：长会话，短事务！！！（会话可以保留很长时间，但事务一定要尽快提交！！！）
 说明：如果事务放在整个路由函数，事务有可能长时间不提交或回滚，严重影响数据库性能。
 
-Author  :Alex Aug
+Author: alex august
 Date    :2026/11/27
 describe:
 """
@@ -143,7 +143,7 @@ async def get_current_user(
     async with async_session_factory() as session:
         result = await session.execute(
             text(
-                'SELECT role, tenant_id, is_active '
+                'SELECT username, role, tenant_id, is_active '
                 'FROM users WHERE id = :user_id LIMIT 1'
             ),
             {'user_id': str(user_uuid)},
@@ -163,6 +163,7 @@ async def get_current_user(
 
     payload.update({
         'user_id': str(user_uuid),
+        'username': row.username,
         'role': row.role,
         'tenant_id': row.tenant_id,
     })

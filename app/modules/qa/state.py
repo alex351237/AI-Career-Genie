@@ -1,7 +1,7 @@
 """
 state - 知识问答相关数据结构
 
-Author: 骆昊
+Author: alex august
 Version: 0.0.1
 """
 from typing import Annotated

@@ -12,7 +12,7 @@ verify_env - 项目环境配置自检工具
 ~ 如何查看当前会话的事务隔离级别
 ~ 如何修改当前会话的事务隔离级别
 
-Author: alex
+Author: alex august
 Version: 0.0.1
 """
 import logging

@@ -1,33 +1,28 @@
 """
-Author  :Alex Aug
+Author: alex august
 Date    :2026/11/12 10:58
 describe:
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import Any
 
 from fastapi import Request
 
 from app.api.exceptions import AppError, ErrorCode
 
-if TYPE_CHECKING:
-    from main import IntegratedQASystem
 
-
-def get_qa_system(request: Request) -> "IntegratedQASystem | None":
-    """获取应用启动时初始化的问答系统单例（可能未初始化）"""
+def get_qa_system(request: Request) -> Any | None:
+    """获取应用启动时编译好的 QA LangGraph。"""
     return getattr(request.app.state, 'qa_system', None)
 
 
-def require_qa_system(
-        qa_system: "IntegratedQASystem | None",
-) -> "IntegratedQASystem":
-    """确认问答系统已初始化；放在路由函数内调用，保证参数校验优先返回 400"""
+def require_qa_system(qa_system: Any | None) -> Any:
+    """依赖不可用时返回明确的 503，而不是在路由中触发属性错误。"""
     if qa_system is None:
         raise AppError(
             ErrorCode.DEPENDENCY_UNAVAILABLE,
-            '问答系统未初始化，依赖服务不可用',
+            '问答系统未初始化，请检查应用启动日志',
             503,
         )
     return qa_system

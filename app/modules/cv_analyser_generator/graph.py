@@ -1,7 +1,7 @@
 """
 graph - 简历评审工作流
 
-Author: alex
+Author: alex august
 Version: 0.0.1
 """
 import sys

@@ -1,7 +1,7 @@
 """
 build_knowledge_base - 导入知识库文档
 
-Author: alex
+Author: alex august
 Version: 0.0.1
 """
 import asyncio

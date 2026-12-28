@@ -1,7 +1,7 @@
 """
 nodes - 简历评审工作流节点
 
-Author: alex
+Author: alex august
 Version: 0.0.1
 """
 import asyncio

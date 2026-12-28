@@ -1,7 +1,7 @@
 """
 config - 大模型相关配置
 
-Author  :Alex Aug
+Author: alex august
 Date    :2026/11/27
 describe:
 """

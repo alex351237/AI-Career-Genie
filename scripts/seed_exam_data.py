@@ -1,7 +1,7 @@
 """
 seed_data - 添加测试数据
 
-Author: alex
+Author: alex august
 Version: 0.0.1
 """
 import asyncio

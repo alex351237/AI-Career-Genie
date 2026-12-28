@@ -1,5 +1,5 @@
 """
-Author  :Alex Aug
+Author: alex august
 Date    :2026/11/12 10:47
 describe:
 """
@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.exceptions import AppError, ErrorCode, register_exception_handlers
-from app.api import health, login, resumes
+from app.api import health, history, login, messages, resumes
 from app.config import BASE_DIR, config
 from app.core.llm.factory import LLMFactory
 from app.core.logger import logger
@@ -75,6 +75,8 @@ register_exception_handlers(app)
 
 app.include_router(health.router, prefix='/api')
 app.include_router(login.router)
+app.include_router(messages.router, prefix=config.api_prefix)
+app.include_router(history.router, prefix=config.api_prefix)
 app.include_router(resumes.router, prefix=config.api_prefix)
 
 app.mount(

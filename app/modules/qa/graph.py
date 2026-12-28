@@ -1,7 +1,7 @@
 """
 graph - 知识问答工作流
 
-Author: 骆昊
+Author: alex august
 Version: 0.0.1
 """
 from langgraph.graph import END, START, StateGraph

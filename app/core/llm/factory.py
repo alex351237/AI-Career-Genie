@@ -1,7 +1,7 @@
 """
 factory - 大模型创建工厂
 
-Author  :Alex Aug
+Author: alex august
 Date    :2026/11/27
 describe:
 """

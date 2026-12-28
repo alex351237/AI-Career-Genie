@@ -1,7 +1,7 @@
 """
 state - 简历评审相关数据结构
 
-Author: alex
+Author: alex august
 Version: 0.0.1
 """
 from typing import Annotated
@@ -26,7 +26,7 @@ class ProjectItem(BaseModel):
     name: str = Field(description='项目名称')
     role: str = Field(description='担任角色，如：后端开发/全栈/负责人')
     duration: str = Field(description='项目时间，如 2023.06 - 2023.12')
-    tech_stack: list[str] = Field(description='使用的技术栈列表，如 [Spring Boot, MySQL, Redis]')
+    tech_stack: list[str] = Field(description='使用的技术栈列表，如 [Spring Boot, PostgreSQL, Redis]')
     description: str = Field(description='项目描述原文（保留原始表述）')
     highlights: list[str] = Field(default_factory=list, description='量化亮点句子列表（含数字的句子）')
 

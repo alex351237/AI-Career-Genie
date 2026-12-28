@@ -1,5 +1,5 @@
 """
-Author  :Alex Aug
+Author: alex august
 Date    :2026/11/12 10:50
 describe:API 请求 / 响应模型
 """
@@ -31,6 +31,11 @@ class ChatRequest(BaseModel):
         description='会话 ID；不传或传空字符串时由服务端生成',
     )
 
+    enable_web_search: bool = Field(
+        default=False,
+        description='知识库证据不足时是否尝试联网补充',
+    )
+
     @field_validator('question')
     @classmethod
     def _strip_question(cls, value: str) -> str:
@@ -53,12 +58,17 @@ class ChatRequest(BaseModel):
 
 
 class ChatData(BaseModel):
-    """问答结果"""
+    """一次真实 QA/RAG 工作流调用的结果。"""
     answer: str
-    source: Literal['qa', 'rag', 'system']
+    source: Literal['rag', 'llm_direct', 'general', 'web_augmented', 'system']
     session_id: str
     latency_ms: float
     cached: bool = False
+    sources: list[str] = Field(default_factory=list)
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    fallback_used: bool = False
+    memory_saved: bool = False
+    persistence_error: str | None = None
 
 
 class HistoryMessage(BaseModel):

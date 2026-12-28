@@ -291,7 +291,7 @@ async def classify_query_node(state: QAState) -> dict:
         'existing_summary': existing_summary,
         'rewritten_queries': [],
         'hyde_document': None,
-        'enable_web_search': auto_web,
+        'enable_web_search': bool(state.get('enable_web_search', False)) or auto_web,
     }
 
     # 准备工作就绪，开始执行三级意图识别
@@ -390,73 +390,71 @@ async def multi_query_rewrite_node(state: QAState) -> dict:
 
 # 节点④：retrieve — 混合召回 + 精排
 async def retrieve_node(state: QAState) -> dict:
-    """调用 retrieve() Pipeline 完成检索与精排，直接输出 ranked_chunks"""
+    """执行租户内混合检索；基础设施失败时明确走通用回答降级路径。"""
     query_type = state.get('query_type', 'PRECISE').upper()
     tenant_id = state['tenant_id']
     original_query = state['original_query']
 
-    # BROAD：并行多 Query 检索，合并去重
-    if query_type == 'BROAD' and state.get('rewritten_queries'):
-        broad_queries = state['rewritten_queries']
+    try:
+        if query_type == 'BROAD' and state.get('rewritten_queries'):
+            broad_queries = state['rewritten_queries']
 
-        async def retrieve_one(sub_query: str) -> tuple[list, float]:
-            return await retrieve(
-                sub_query,
-                tenant_id,
-                recall_top_k=config.board_per_query_recall_top_k,
-                rerank_top_k=config.board_per_query_recall_top_k,
+            async def retrieve_one(sub_query: str) -> tuple[list, float]:
+                return await retrieve(
+                    sub_query,
+                    tenant_id,
+                    recall_top_k=config.board_per_query_recall_top_k,
+                    rerank_top_k=config.board_per_query_recall_top_k,
+                )
+
+            results = await asyncio.gather(
+                *[retrieve_one(query) for query in broad_queries],
+                return_exceptions=True,
             )
-
-        # 给每个子查询单独做一次召回
-        results = await asyncio.gather(
-            *[retrieve_one(q) for q in broad_queries],
-            return_exceptions=True
-        )
-
-        # 合并去重
-        seen: dict[str, RankedDocument] = {}
-        for sub_query, result in zip(broad_queries, results):
-            if isinstance(result, BaseException):
-                logger.warning(f'subquery failed | subquery={sub_query} | error={result}')
-                continue
-            docs, _ = result
-            for doc in docs:
-                key = hashlib.md5(doc.content.encode('utf-8')).hexdigest()
-                if key not in seen or doc.score > seen[key].score:
-                    seen[key] = doc
-
-        merged = sorted(seen.values(), key=lambda x: x.score, reverse=True)[:config.rerank_top_k]
-
-    # PRECISE / VAGUE：单路检索
-    else:
-        if query_type == 'VAGUE' and state.get('hyde_document'):
-            query_text = state['hyde_document']
-            recall_top_k = config.vague_recall_top_k
+            seen: dict[str, RankedDocument] = {}
+            for sub_query, result in zip(broad_queries, results):
+                if isinstance(result, BaseException):
+                    logger.warning(f'retrieve.subquery_failed | query={sub_query} | error={result}')
+                    continue
+                docs, _ = result
+                for doc in docs:
+                    key = hashlib.sha256(doc.content.encode('utf-8')).hexdigest()
+                    if key not in seen or doc.score > seen[key].score:
+                        seen[key] = doc
+            merged = sorted(seen.values(), key=lambda item: item.score, reverse=True)[:config.rerank_top_k]
         else:
-            query_text = original_query
-            recall_top_k = config.precise_recall_top_k
-
-        merged, _ = await retrieve(
-            query_text or '',
-            tenant_id,
-            recall_top_k=recall_top_k,
-            rerank_top_k=config.rerank_top_k,
-        )
+            if query_type == 'VAGUE' and state.get('hyde_document'):
+                query_text = state['hyde_document']
+                recall_top_k = config.vague_recall_top_k
+            else:
+                query_text = original_query
+                recall_top_k = config.precise_recall_top_k
+            merged, _ = await retrieve(
+                query_text or '',
+                tenant_id,
+                recall_top_k=recall_top_k,
+                rerank_top_k=config.rerank_top_k,
+            )
+    except Exception as exc:
+        logger.error(f'retrieve.unavailable | {exc}', exc_info=True)
+        return {
+            'ranked_chunks': [],
+            'confidence': 0.0,
+            'is_high_confidence': False,
+            'fallback_used': True,
+        }
 
     ranked_chunks = [
-        {
-            'content': doc.content,
-            'score': doc.score,
-            'metadata': doc.metadata,
-        }
+        {'content': doc.content, 'score': doc.score, 'metadata': doc.metadata}
         for doc in merged
     ]
-
     raw_confidence = ranked_chunks[0].get('score', 0.0) if ranked_chunks else 0.0
     confidence = _normalize_confidence(raw_confidence)
     is_high_confidence = confidence >= config.confidence_threshold
-
-    logger.debug(f'retrieve.done | {query_type=} | ranked={len(ranked_chunks)} | {confidence=} | {is_high_confidence=}')
+    logger.debug(
+        f'retrieve.done | type={query_type} | ranked={len(ranked_chunks)} '
+        f'| confidence={confidence} | high={is_high_confidence}'
+    )
     return {
         'ranked_chunks': ranked_chunks,
         'confidence': confidence,

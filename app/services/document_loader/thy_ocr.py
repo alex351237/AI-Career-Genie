@@ -1,5 +1,5 @@
 """
-Author  :Alex Aug
+Author: alex august
 Date    :2026/11/8 17:03
 describe:光学文字识别模块, 单例模式.
     注意：rapidocr 解析图片中的文字，也可以进行表格识别，有以下两种版本：

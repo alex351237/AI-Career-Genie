@@ -4,7 +4,7 @@ exceptions - 自定义异常
 说明：细分多种异常类型是为了精准捕获异常然后做精准处理。
 提醒：Python 允许多重继承，但应尽量避免复杂的继承结构，否则无法回避 MRO 问题。
 
-Author  :Alex Aug
+Author: alex august
 Date    :2026/11/27
 describe:
 """
