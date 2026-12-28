@@ -2,7 +2,7 @@
 .env
 .env.local
 .env.production
-.workbuddy
+.workbuddy/
 *.env
 !example.env
 
