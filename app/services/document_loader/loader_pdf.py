@@ -8,7 +8,7 @@ from io import BytesIO
 from typing import Iterator
 import cv2
 # import pymupdf
-import fitz
+import pymupdf as fitz
 import numpy as np
 from PIL import Image
 from langchain_core.document_loaders import BaseLoader

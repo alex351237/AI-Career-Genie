@@ -44,3 +44,5 @@ class QAState(TypedDict, total=False):
 
     fallback_used:     bool          # 是否触发了降级处理
     structured_output: dict | None   # 最终输出的结构化数据
+    memory_saved:      bool          # 会话摘要是否成功持久化
+    persistence_error: str | None    # 持久化失败原因，供调用方提示和监控

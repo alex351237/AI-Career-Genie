@@ -76,7 +76,7 @@ class FastMarkdownLoader(BaseLoader):
 
     def _read_markdown_file(self) -> str | None:
         # 尝试不同的编码方式读取文件
-        for enc in config.CANDIDATE_ENCODINGS:
+        for enc in config.candidate_encodings:
             try:
                 with open(self.file_path, encoding=enc) as file_obj:
                     return file_obj.read()

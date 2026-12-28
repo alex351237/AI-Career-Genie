@@ -6,8 +6,8 @@ Version: 0.0.1
 """
 from langgraph.graph import END, START, StateGraph
 
-from backend.agents.qa.nodes import *
-from backend.core.memory import get_memory_saver
+from app.modules.qa.nodes import *
+from app.core.memory import get_memory_saver
 
 
 def _route_by_query_type(state: QAState) -> str:
@@ -34,8 +34,8 @@ def _route_after_web_search(state: QAState) -> str:
     return 'generate_direct'
 
 
-def build_qa_graph():
-    """构建知识问答工作流"""
+def build_qa_graph(checkpointer=None):
+    """构建知识问答工作流，可注入 PostgreSQL 等持久化 Checkpointer。"""
     builder = StateGraph(QAState)  # type: ignore
 
     builder.add_node('classify_query',       classify_query_node)       # type: ignore
@@ -91,7 +91,8 @@ def build_qa_graph():
     builder.add_edge('enqueue_pending',  'save_memory')
     builder.add_edge('save_memory',      END)
 
-    checkpointer = get_memory_saver(AgentType.QA)
+    if checkpointer is None:
+        checkpointer = get_memory_saver(AgentType.QA)
     return builder.compile(checkpointer=checkpointer)
 
 

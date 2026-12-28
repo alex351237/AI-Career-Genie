@@ -33,6 +33,21 @@ CREATE INDEX idx_users_tenant_id ON users (tenant_id);
 CREATE INDEX idx_users_role ON users (role);
 
 -- ============================================================
+-- FAQ 标准问答（PostgreSQL）
+-- ============================================================
+CREATE TABLE IF NOT EXISTS faq (
+    id           BIGSERIAL PRIMARY KEY,
+    tenant_id    VARCHAR(64) NOT NULL DEFAULT 'tenant_default',
+    subject_name VARCHAR(100) NOT NULL DEFAULT '',
+    question     TEXT NOT NULL,
+    answer       TEXT NOT NULL,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, question)
+);
+CREATE INDEX idx_faq_tenant_id ON faq (tenant_id);
+
+-- ============================================================
 -- 知识库待补充队列
 -- ============================================================
 CREATE TABLE IF NOT EXISTS knowledge_pending_queue (
@@ -49,6 +64,9 @@ CREATE TABLE IF NOT EXISTS knowledge_pending_queue (
 );
 CREATE INDEX idx_knowledge_pending_queue_tenant_id ON knowledge_pending_queue (tenant_id);
 CREATE INDEX idx_knowledge_pending_queue_status ON knowledge_pending_queue (status);
+-- 支持 ON CONFLICT DO NOTHING 幂等写入；已有重复数据需先清理再执行本语句。
+CREATE UNIQUE INDEX IF NOT EXISTS ux_knowledge_pending_queue_tenant_question
+    ON knowledge_pending_queue (tenant_id, question);
 
 -- ============================================================
 -- 试卷批改相关表
@@ -248,7 +266,8 @@ BEGIN
         'resume_reviews',
         'interview_sessions',
         'interview_questions',
-        'qa_sessions'
+        'qa_sessions',
+        'faq'
     ]
     LOOP
         EXECUTE format('

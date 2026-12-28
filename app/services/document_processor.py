@@ -57,19 +57,22 @@ def load_documents_from_directory(directory_path: str) -> list[Document]:
 
 
 def _generate_doc_hash(filepath: str, content: str) -> str:
-    """生成文档的全局唯一确定性 ID（基于路径与内容的 MD5 摘要）"""
-    hasher = hashlib.md5()
-    hasher.update(filepath.encode('utf-8'))
-    hasher.update(content[:200].encode('utf-8'))
-    return hasher.hexdigest()[:12]
+    """基于规范化路径和完整正文生成内容版本 ID。"""
+    normalized_path = str(Path(filepath).resolve())
+    return hashlib.sha256(f'{normalized_path}\0{content}'.encode('utf-8')).hexdigest()[:20]
+
+
+def _generate_document_key(filepath: str) -> str:
+    """生成不随正文变化的文件键，用于更新时删除该文件的旧块。"""
+    return hashlib.sha256(str(Path(filepath).resolve()).encode('utf-8')).hexdigest()[:20]
 
 
 def process_documents(
         directory_path: str,
-        parent_chunk_size: int = config.PARENT_CHUNK_SIZE,
-        child_chunk_size: int = config.CHILD_CHUNK_SIZE,
-        parent_chunk_overlap: int = config.PARENT_CHUNK_OVERLAP,
-        child_chunk_overlap: int = config.CHILD_CHUNK_OVERLAP
+        parent_chunk_size: int = config.parent_chunk_size,
+        child_chunk_size: int = config.child_chunk_size,
+        parent_chunk_overlap: int = config.parent_chunk_overlap,
+        child_chunk_overlap: int = config.child_chunk_overlap
 ) -> list[Document]:
     """对文档进行切割（返回保存子文档的列表）"""
     documents = load_documents_from_directory(directory_path)
@@ -115,41 +118,56 @@ def process_documents(
         chunk_overlap=child_chunk_overlap
     )
 
-    # 保存所有子块的列表
+    # PDF 等 Loader 可能按页返回多个 Document；先按文件合并，确保全文哈希和块 ID 稳定。
+    documents_by_file: dict[str, list[Document]] = {}
+    for document in documents:
+        file_path = str(document.metadata.get('file_path') or document.metadata.get('source') or 'unknown')
+        documents_by_file.setdefault(file_path, []).append(document)
+
     all_chunks: list[Document] = []
-
-    for i, doc in enumerate(documents, 1):
-        file_path = doc.metadata.get('file_path', 'unknown_file_path')
+    for file_path, file_documents in documents_by_file.items():
         file_extension = Path(file_path).suffix.lower()
-
-        is_markdown = (file_extension == '.md')
+        is_markdown = file_extension == '.md'
         parent_splitter = markdown_parent_splitter if is_markdown else text_parent_splitter
         child_splitter = markdown_child_splitter if is_markdown else text_child_splitter
+        logger.debug(f'正在切分文档: {file_path} | 类型: {"Markdown" if is_markdown else "Standard"}')
 
-        logger.debug(f'正在切分文档: {file_path} | 类型: {'Markdown' if is_markdown else 'Standard'}')
+        full_content = '\n\n'.join(doc.page_content for doc in file_documents if doc.page_content)
+        if not full_content.strip():
+            continue
+        document_key = _generate_document_key(file_path)
+        document_id = _generate_doc_hash(file_path, full_content)
+        merged_document = Document(
+            page_content=full_content,
+            metadata={
+                **file_documents[0].metadata,
+                'file_path': file_path,
+                'source_location': file_path,
+                'document_key': document_key,
+                'document_id': document_id,
+            },
+        )
+        parent_chunks = parent_splitter.split_documents([merged_document])
 
-        # 获取文档对应的哈希前缀
-        hash_prefix = _generate_doc_hash(file_path, doc.page_content)
-
-        # 切分父块
-        parent_chunks = parent_splitter.split_documents([doc])
-
-        for j, parent_chunk in enumerate(parent_chunks):
-            # 生成独一无二的父块 ID
-            parent_id = f'doc_{hash_prefix}_parent_{j}'
-
-            # 添加元数据
-            parent_chunk.metadata['parent_id'] = parent_id
-            parent_chunk.metadata['parent_content'] = parent_chunk.page_content
-
-            # 切分子块
+        for parent_index, parent_chunk in enumerate(parent_chunks):
+            parent_id = f'doc_{document_id}_parent_{parent_index}'
+            parent_chunk.metadata.update({
+                'parent_id': parent_id,
+                'parent_content': parent_chunk.page_content,
+                'document_key': document_key,
+                'document_id': document_id,
+                'source_location': file_path,
+            })
             child_chunks = child_splitter.split_documents([parent_chunk])
-
-            for k, sub_chunk in enumerate(child_chunks):
-                # 生成独一无二的子块 ID
-                sub_chunk.metadata['id'] = f'{parent_id}_child_{k}'
+            for child_index, sub_chunk in enumerate(child_chunks):
+                sub_chunk.metadata.update({
+                    'id': f'{parent_id}_child_{child_index}',
+                    'document_key': document_key,
+                    'document_id': document_id,
+                    'source_location': file_path,
+                })
                 all_chunks.append(sub_chunk)
 
-    logger.debug(f'切分完成: 原始文档 {len(documents)} 篇 | 生成子块 {len(all_chunks)} 个')
+    logger.debug(f'切分完成: 原始文件 {len(documents_by_file)} 个 | 生成子块 {len(all_chunks)} 个')
     return all_chunks
 

@@ -59,6 +59,6 @@ class OCRImageLoader(BaseLoader):
 
 
 if __name__ == '__main__':
-    img_loader = OCRImageLoader(config.DOCS_DIR / '121.png')
+    img_loader = OCRImageLoader(str(BASE_DIR / 'data' / 'docs' / '121.png'))
     doc = img_loader.load()
     print(doc)

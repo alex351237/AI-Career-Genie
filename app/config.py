@@ -48,16 +48,24 @@ class Settings(BaseSettings):
     redis_password:   str = Field(..., validation_alias='REDIS_PASSWORD')
     redis_db:         int = 0
     redis_key_prefix: str = 'eduagent'
+    cache_key_prefix: str = 'eduagent:qas'
+    rag_cache_key_prefix: str = 'eduagent:rag'
+    history_key_prefix: str = 'eduagent:qa_history'
+    qas_cache_ttl: int = Field(default=3600, gt=0)
+    rag_cache_ttl: int = Field(default=1800, gt=0)
+    history_max_turns: int = Field(default=10, ge=1)
 
     @property
     def redis_uri(self) -> str:
         return f'redis://{self.redis_host}:{self.redis_port}/{self.redis_db}'
 
     # Milvus 相关配置
-    milvus_host:       str = 'localhost'
-    milvus_port:       int = 19531
-    bge_embedding_dim: int = 1024
-    collection_name:   str = 'knowledge_domain'
+    milvus_host:          str = 'localhost'
+    milvus_port:          int = 19531
+    milvus_database_name: str = 'default'
+    bge_embedding_dim:    int = 1024
+    collection_name:      str = 'knowledge_domain'
+    models_dir:           Path = BASE_DIR / 'models'
 
 
     @property
@@ -118,8 +126,13 @@ class Settings(BaseSettings):
     llm_verify_ssl: bool = True
 
     # 文档切割相关配置
-    chunk_size:     int = 512
-    chunk_overlap:  int = 64
+    chunk_size:            int = 512
+    chunk_overlap:         int = 64
+    parent_chunk_size:     int = Field(default=1200, gt=0)
+    child_chunk_size:      int = Field(default=300, gt=0)
+    parent_chunk_overlap:  int = Field(default=120, ge=0)
+    child_chunk_overlap:   int = Field(default=40, ge=0)
+    stop_words_file:       Path = BASE_DIR / 'app/modules/info_support/resources/哈工大停用词表.txt'
 
     # RAG 相关配置
     max_contextual_rag_tasks: int = 4
@@ -129,6 +142,12 @@ class Settings(BaseSettings):
     board_per_query_recall_top_k: int = 5
     rerank_max_input_chars: int = 1200
     rerank_top_k: int = 3
+    retrieval_k: int = Field(default=20, ge=1)
+    candidate_m: int = Field(default=5, ge=1)
+    confidence_threshold: float = Field(default=0.75, ge=0.0, le=1.0)
+    max_search_results: int = Field(default=5, ge=1, le=20)
+    health_probe_timeout: float = Field(default=3.0, gt=0)
+    qa_checkpoint_postgres: bool = True
 
     # MCP 服务配置
     kbs_mcp_server_url: str = 'http://localhost:8000/mcp/kbs'

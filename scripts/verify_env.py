@@ -22,8 +22,8 @@ from pymilvus import AsyncMilvusClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from backend.config import settings
-from backend.core.logger import logger, setup_logger
+from app.config import config as settings
+from app.core.logger import logger, setup_logger
 
 
 async def check_postgres():

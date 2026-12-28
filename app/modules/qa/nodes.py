@@ -1,7 +1,7 @@
 """
 nodes - 知识问答工作流节点
 
-Author: 骆昊
+Author: alex august
 Version: 0.0.1
 """
 import asyncio
@@ -13,22 +13,40 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from sqlalchemy import text
 
-from backend.agents.qa.prompts import *
-from backend.agents.qa.state import QAState
-from backend.config import settings
-from backend.core.llm.config import AgentType
-from backend.core.llm.factory import get_llm
-from backend.core.logger import logger, setup_logger
-from backend.core.memory import (
+from app.modules.qa.prompts import *
+from app.modules.qa.state import QAState
+from app.config import config
+from app.core.llm.config import AgentType
+from app.core.llm.factory import get_llm
+from app.core.logger import logger, setup_logger
+from app.core.memory import (
     compress_to_summary,
     generate_thread_id,
     should_trigger_summary,
     trim_messages_to_window,
 )
-from backend.core.query_classifier import get_classifier_instance
-from backend.core.reranker import RankedDocument, retrieve
-from backend.dependencies import async_session_factory
-from backend.service.client import call_mcp_tool
+from app.dependencies import async_session_factory
+
+# 以下三个能力按当前开发计划保留接口，不在本次补齐实现。
+try:
+    from app.core.query_classifier import get_classifier_instance
+except ImportError:
+    def get_classifier_instance():
+        raise NotImplementedError('意图分类器尚未实现')
+
+try:
+    from app.core.reranker import RankedDocument, retrieve
+except ImportError:
+    from typing import Any as RankedDocument
+
+    async def retrieve(*args, **kwargs):
+        raise NotImplementedError('统一检索器尚未实现')
+
+try:
+    from app.service.client import call_mcp_tool
+except ImportError:
+    async def call_mcp_tool(*args, **kwargs):
+        raise NotImplementedError('MCP 客户端尚未实现')
 
 current_agent_type = AgentType.QA
 general_agent_type = AgentType.GENERAL
@@ -42,6 +60,44 @@ def _current_datetime_str() -> str:
     now = datetime.now()
     weekday = _WEEKDAYS_CN[now.weekday()]
     return now.strftime(f'%Y年%m月%d日 {weekday} %H:%M')
+
+
+def _history_before_current_query(
+    messages: list,
+    window_size: int = 3,
+) -> list:
+    """移除当前 HumanMessage，避免它同时出现在 history 和 query 中。"""
+    dialogue = [message for message in messages if not isinstance(message, SystemMessage)]
+    if dialogue and isinstance(dialogue[-1], HumanMessage):
+        dialogue = dialogue[:-1]
+    return trim_messages_to_window(dialogue, window_size, need_system_messages=False)
+
+
+def _normalize_confidence(score: float) -> float:
+    """兼容尚未统一分数范围的检索器；logit 使用 sigmoid 映射。"""
+    import math
+    value = float(score)
+    if 0.0 <= value <= 1.0:
+        return value
+    bounded = max(-60.0, min(60.0, value))
+    return 1.0 / (1.0 + math.exp(-bounded))
+
+
+async def _invoke_text_chain(chain, inputs: dict, operation: str) -> str:
+    """统一的文本模型超时、重试和最终异常处理。"""
+    for attempt in range(config.llm_max_attempts):
+        try:
+            return await asyncio.wait_for(
+                chain.ainvoke(inputs),
+                timeout=config.llm_timeout_seconds,
+            )
+        except Exception as e:
+            if attempt + 1 >= config.llm_max_attempts:
+                logger.error(f'{operation}.failed | attempts={attempt + 1} | {e}')
+                raise
+            logger.warning(f'{operation}.retry | attempt={attempt + 1} | {e}')
+            await asyncio.sleep(attempt + 1)
+    raise RuntimeError(f'{operation} 未返回结果')
 
 
 def _build_full_system_prompt(summary: str | None = None, need_time_info = True) -> str:
@@ -114,9 +170,8 @@ def _rule_classify_general(query: str) -> bool:
 
 
 _SPECIALIZED_KEYWORDS = {
-    '课程', '实战', '项目', '案例', '老师', '章节',
-    '作业', '课堂', '培训', '我们学的', '课程项目',
-    '第几章', '第几节', '训练营',
+    '简历', '求职', '招聘', '面试', '笔试', '岗位', '职位', 'offer',
+    '实习', '校招', '社招', '薪资', '职业规划', '项目经历', '工作经历',
 }
 
 
@@ -156,10 +211,10 @@ async def _determine_rag_strategy(query: str) -> str:
         prompt = ChatPromptTemplate.from_template(RAG_STRATEGY_PROMPT)
         llm = get_llm(general_agent_type)
         chain = prompt | llm | StrOutputParser()
-        result = await chain.ainvoke({'query': query})
-
-        if result in ('PRECISE', 'VAGUE', 'BROAD'):
-            return result
+        result = await _invoke_text_chain(chain, {'query': query}, 'classify_query.rag_strategy')
+        normalized = result.strip().upper().strip('`').strip()
+        if normalized in ('PRECISE', 'VAGUE', 'BROAD'):
+            return normalized
     except Exception as e:
         logger.error(f'classify_query.rag_strategy_failed | {e}')
 
@@ -209,15 +264,22 @@ async def classify_query_node(state: QAState) -> dict:
     # 从 DB 加载历史摘要
     existing_summary: str | None = None
     try:
-        thread_id = generate_thread_id(state['student_id'], state['session_id'])
+        thread_id = generate_thread_id(
+            state['student_id'], state['session_id'], state['tenant_id'],
+        )
         async with async_session_factory() as session:
             result = await session.execute(
-                text(
-                    'SELECT summary '
-                    '  FROM qa_sessions '
-                    ' WHERE thread_id = :thread_id'
-                ),
-                {'thread_id': thread_id},
+                text('''
+                    SELECT summary FROM qa_sessions
+                     WHERE thread_id = :thread_id
+                       AND tenant_id = :tenant_id
+                       AND student_id = :student_id
+                '''),
+                {
+                    'thread_id': thread_id,
+                    'tenant_id': state['tenant_id'],
+                    'student_id': state['student_id'],
+                },
             )
             row = result.fetchone()
             existing_summary = row[0] if row else None
@@ -248,10 +310,15 @@ async def classify_query_node(state: QAState) -> dict:
 
     # 第二级：向量检索和置信度打分（延迟控制 < 50ms）
     # 第三级：模型（二分类）推理（延迟控制约 100~200ms，90% 以上的请求在这里都能完成意图识别）
-    label, confidence = await asyncio.to_thread(
-        get_classifier_instance().classify,
-        original_query
-    )
+    try:
+        label, confidence = await asyncio.to_thread(
+            get_classifier_instance().classify,
+            original_query,
+        )
+    except NotImplementedError:
+        # 分类器尚未接入时沿用现有规则与 LLM 策略，不伪造模型分类结果。
+        strategy = await _determine_rag_strategy_fast(original_query)
+        return {**_base, 'query_type': strategy, 'fallback_used': True}
 
     if label == 'general':
         logger.debug(f'classify_query.general_by_minilm | query={original_query[:50]} | {confidence=}')
@@ -270,8 +337,7 @@ async def hyde_generate_node(state: QAState) -> dict:
     query = state['original_query']
     messages = state.get('messages', [])
 
-    windowed_messages = trim_messages_to_window(messages)
-    history = [message for message in windowed_messages if not isinstance(message, SystemMessage)]
+    history = _history_before_current_query(messages)
 
     prompt = ChatPromptTemplate.from_messages([
         MessagesPlaceholder(variable_name='history'),
@@ -279,10 +345,10 @@ async def hyde_generate_node(state: QAState) -> dict:
     ])
     llm = get_llm(AgentType.GENERAL)
     chain = prompt | llm | StrOutputParser()
-    hyde_content = await chain.ainvoke({
+    hyde_content = await _invoke_text_chain(chain, {
         'history': history,
-        'query': query
-    })
+        'query': query,
+    }, 'hyde_generate')
 
     logger.debug(f'hyde_generate.done | query={query[:50]} | hyde_doc_length={len(hyde_content)}')
     return {'hyde_document': hyde_content}
@@ -294,8 +360,7 @@ async def multi_query_rewrite_node(state: QAState) -> dict:
     query = state['original_query']
     messages = state.get('messages', [])
 
-    windowed_messages = trim_messages_to_window(messages, window_size=1)
-    history = [message for message in windowed_messages if not isinstance(message, SystemMessage)]
+    history = _history_before_current_query(messages)
 
     prompt = ChatPromptTemplate.from_messages([
         MessagesPlaceholder(variable_name='history'),
@@ -303,13 +368,19 @@ async def multi_query_rewrite_node(state: QAState) -> dict:
     ])
     llm = get_llm(AgentType.GENERAL)
     chain = prompt | llm | StrOutputParser()
-    result = await chain.ainvoke({
+    result = await _invoke_text_chain(chain, {
         'history': history,
-        'query': query
-    })
+        'query': query,
+    }, 'multi_query_rewrite')
 
-    rewritten = [line for line in result.split('\n') if line.strip()]
-    # 改写失败时回直接返回原始查询
+    import re
+    rewritten = []
+    for line in result.splitlines():
+        cleaned = re.sub(r'^\s*(?:\d+[.、)]|[-*])\s*', '', line).strip()
+        if cleaned and cleaned not in rewritten:
+            rewritten.append(cleaned)
+        if len(rewritten) >= config.max_parallel_sub_queries:
+            break
     if not rewritten:
         rewritten = [query]
 
@@ -332,8 +403,8 @@ async def retrieve_node(state: QAState) -> dict:
             return await retrieve(
                 sub_query,
                 tenant_id,
-                recall_top_k=settings.board_per_query_recall_top_k,
-                rerank_top_k=settings.board_per_query_recall_top_k,
+                recall_top_k=config.board_per_query_recall_top_k,
+                rerank_top_k=config.board_per_query_recall_top_k,
             )
 
         # 给每个子查询单独做一次召回
@@ -344,9 +415,9 @@ async def retrieve_node(state: QAState) -> dict:
 
         # 合并去重
         seen: dict[str, RankedDocument] = {}
-        for result in results:
-            if not isinstance(result, tuple):
-                logger.warning(f'subquery failed. | subquery={broad_queries[results.index(result)]}')
+        for sub_query, result in zip(broad_queries, results):
+            if isinstance(result, BaseException):
+                logger.warning(f'subquery failed | subquery={sub_query} | error={result}')
                 continue
             docs, _ = result
             for doc in docs:
@@ -354,22 +425,22 @@ async def retrieve_node(state: QAState) -> dict:
                 if key not in seen or doc.score > seen[key].score:
                     seen[key] = doc
 
-        merged = sorted(seen.values(), key=lambda x: x.score, reverse=True)[:settings.rerank_top_k]
+        merged = sorted(seen.values(), key=lambda x: x.score, reverse=True)[:config.rerank_top_k]
 
     # PRECISE / VAGUE：单路检索
     else:
         if query_type == 'VAGUE' and state.get('hyde_document'):
             query_text = state['hyde_document']
-            recall_top_k = settings.vague_recall_top_k
+            recall_top_k = config.vague_recall_top_k
         else:
             query_text = original_query
-            recall_top_k = settings.precise_recall_top_k
+            recall_top_k = config.precise_recall_top_k
 
         merged, _ = await retrieve(
             query_text or '',
             tenant_id,
             recall_top_k=recall_top_k,
-            rerank_top_k=settings.rerank_top_k,
+            rerank_top_k=config.rerank_top_k,
         )
 
     ranked_chunks = [
@@ -381,9 +452,9 @@ async def retrieve_node(state: QAState) -> dict:
         for doc in merged
     ]
 
-    confidence = ranked_chunks[0].get('score', 0.0) if ranked_chunks else 0.0
-    # noinspection unresolved-references
-    is_high_confidence = confidence >= settings.confidence_threshold
+    raw_confidence = ranked_chunks[0].get('score', 0.0) if ranked_chunks else 0.0
+    confidence = _normalize_confidence(raw_confidence)
+    is_high_confidence = confidence >= config.confidence_threshold
 
     logger.debug(f'retrieve.done | {query_type=} | ranked={len(ranked_chunks)} | {confidence=} | {is_high_confidence=}')
     return {
@@ -405,13 +476,12 @@ async def generate_rag_node(state: QAState) -> dict:
     context_parts, sources = [], []
     for i, chunk in enumerate(ranked_chunks, 1):
         context_parts.append(f'【参考{i}】\n{chunk['content']}')
-        source_name = chunk.get('metadata', {}).get('source_location', '课程文档')
+        source_name = chunk.get('metadata', {}).get('source_location') or '求职知识库文档'
         if source_name not in sources:
             sources.append(source_name)
 
     context = '\n\n'.join(context_parts)
-    windowed_messages = trim_messages_to_window(messages)
-    history = [message for message in windowed_messages if not isinstance(message, SystemMessage)]
+    history = _history_before_current_query(messages)
 
     prompt = ChatPromptTemplate.from_messages([
         ('system', _build_full_system_prompt(summary)),
@@ -421,11 +491,11 @@ async def generate_rag_node(state: QAState) -> dict:
     llm = get_llm(current_agent_type)
     chain = prompt | llm | StrOutputParser()
 
-    answer = await chain.ainvoke({
+    answer = await _invoke_text_chain(chain, {
         'history': history,
         'context': context,
         'query': query,
-    })
+    }, 'generate_rag')
     sources_text = '\n'.join([f'  • {s}' for s in sources])
     final_answer = f'{answer}\n\n**参考来源**\n{sources_text}'
 
@@ -455,7 +525,7 @@ async def web_search_node(state: QAState) -> dict:
     try:
         results = await call_mcp_tool(
             query=state['original_query'],
-            max_results=settings.max_search_results
+            max_results=config.max_search_results
         )
         logger.debug(f'web_search.done | count={len(results)}')
         return {'web_search_results': results}
@@ -480,8 +550,7 @@ async def _general_answer(state: QAState, current_prompt: str) -> str:
             for i, result in enumerate(web_results, 1)
         )
 
-    windowed_messages = trim_messages_to_window(messages)
-    history = [message for message in windowed_messages if not isinstance(message, SystemMessage)]
+    history = _history_before_current_query(messages)
 
     prompt = ChatPromptTemplate.from_messages([
         ('system', _build_full_system_prompt(summary)),
@@ -490,11 +559,11 @@ async def _general_answer(state: QAState, current_prompt: str) -> str:
     ])
     llm = get_llm(current_agent_type)
     chain = prompt | llm | StrOutputParser()
-    return await chain.ainvoke({
+    return await _invoke_text_chain(chain, {
         'history': history,
         'query': query,
         'web_context': web_context,
-    })
+    }, 'generate_answer')
 
 
 # 节点⑦：低置信度 LLM 直答（含 Web 搜索补充）
@@ -509,7 +578,7 @@ async def generate_direct_node(state: QAState) -> dict:
         final_answer = answer
         answer_mode = 'web_augmented'
     else:
-        final_answer = f'{answer}\n\n**说明**：以上为 AI 基于通用知识的回答，课程知识库中暂无相关内容。'
+        final_answer = f'{answer}\n\n**说明**：以上为 AI 基于通用知识的回答，求职知识库中暂无足够的相关内容。'
         answer_mode = 'llm_direct'
 
     logger.debug(f'generate_direct.done | answer_length={len(final_answer)} | web_sources={len(web_sources)}')
@@ -563,9 +632,9 @@ async def generate_general_node(state: QAState) -> dict:
 # 节点⑨：enqueue_pending — 低置信度问题入队
 async def enqueue_pending_node(state: QAState) -> dict:
     """
-    将低置信度问题写入 knowledge_pending_queue，供教师审查补充知识库。
-    ON CONFLICT DO NOTHING：幂等写入，同一问题重复触发不会产生重复记录。
-    失败静默，不影响已生成的回答。返回 {} 不修改 State。
+    将低置信度问题写入 knowledge_pending_queue，供运营人员审查补充知识库。
+    通过 (tenant_id, question) 唯一索引和 ON CONFLICT 实现幂等写入。
+    写入失败仅记录日志，不影响已生成的回答。
     """
     try:
         async with async_session_factory() as session:
@@ -577,7 +646,7 @@ async def enqueue_pending_node(state: QAState) -> dict:
                             (id, tenant_id, question, student_id, confidence, status)
                         VALUES
                             (:id, :tenant_id, :question, :student_id, :confidence, 'pending')
-                        ON CONFLICT DO NOTHING
+                        ON CONFLICT (tenant_id, question) DO NOTHING
                         '''
                     ),
                     {
@@ -601,14 +670,15 @@ async def save_memory_node(state: QAState) -> dict:
     记忆保存节点：条件触发摘要压缩 + 写回 qa_sessions 表。
 
     should_summarize=True（对话超过 10 轮）时先压缩历史再写库。
-    两步均失败静默，不中断流程。返回 {} 不修改 State。
+    持久化失败不阻断回答，但通过 memory_saved 和 persistence_error 返回真实状态。
     """
     messages = state.get('messages', [])
     user_id = state['student_id']
     session_id = state['session_id']
     tenant_id = state['tenant_id']
-    thread_id = generate_thread_id(user_id, session_id)
+    thread_id = generate_thread_id(user_id, session_id, tenant_id)
     summary = state.get('existing_summary')
+    persistence_error: str | None = None
 
     # 条件触发摘要压缩
     if state.get('should_summarize', False):
@@ -619,6 +689,7 @@ async def save_memory_node(state: QAState) -> dict:
             )
             logger.debug(f'save_memory.summary_compressed | {thread_id=}')
         except Exception as e:
+            persistence_error = f'摘要压缩失败: {e}'
             logger.error(f'save_memory.compress_failed | {e}')
 
     try:
@@ -634,6 +705,7 @@ async def save_memory_node(state: QAState) -> dict:
                         ON CONFLICT (thread_id) DO UPDATE
                            SET summary         = EXCLUDED.summary
                              , summary_version = qa_sessions.summary_version + 1
+                             , updated_at      = NOW()
                         '''
                     ),
                     {
@@ -645,9 +717,11 @@ async def save_memory_node(state: QAState) -> dict:
                     },
                 )
     except Exception as e:
+        persistence_error = f'会话保存失败: {e}'
         logger.error(f'save_memory.db_write_failed | {e}')
+        return {'memory_saved': False, 'persistence_error': persistence_error}
 
-    return {}
+    return {'memory_saved': True, 'persistence_error': persistence_error}
 
 
 async def main():
@@ -687,7 +761,7 @@ async def main():
     #             AIMessage(content='极限是微积分的基础概念。')
     #         ],
     #         user_id='01a18a5d-7136-717a-824b-4eb6354d0bc6',
-    #         tenant_id=settings.default_tenant_id,
+    #         tenant_id=config.default_tenant_id,
     #         session_id='session_002',
     #         enable_web_search=True,
     #     )

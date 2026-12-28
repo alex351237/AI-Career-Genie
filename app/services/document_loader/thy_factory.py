@@ -15,6 +15,7 @@ from app.core.logger import logger
 from app.services.document_loader.loader_docx import OCRDocxLoader
 from app.services.document_loader.loader_image import OCRImageLoader
 from app.services.document_loader.loader_pdf import OCRPDFLoader
+from app.services.document_loader.loader_markdown import FastMarkdownLoader
 
 logger = logging.getLogger(f'{BASE_DIR.name}.{__name__}')
 
@@ -29,11 +30,16 @@ class DocumentLoaderFactory:
         '.jpeg': OCRImageLoader,
         '.png':  OCRImageLoader,
         '.bmp':  OCRImageLoader,
+        '.md':   FastMarkdownLoader,
     }
 
     @classmethod
-    def get_loader(cls, file_path: str, default_loader: BaseLoader) -> BaseLoader:
-        """根据路径后缀匹配最佳 Loader"""
+    def get_loader(
+        cls,
+        file_path: str,
+        default_loader: Type[BaseLoader] | None = None,
+    ) -> BaseLoader:
+        """根据路径后缀匹配最佳 Loader。"""
         path = Path(file_path)
         ext = path.suffix.lower()
 

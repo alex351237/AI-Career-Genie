@@ -10,8 +10,8 @@ import json
 import uuid6
 from sqlalchemy import text
 
-from backend.config import settings
-from backend.dependencies import async_session_factory
+from app.config import config as settings
+from app.dependencies import async_session_factory
 
 EXAM_ID = '01a1a697-4c9d-7a12-91f5-f9cf23c933b4'
 TEACHER_ID = '01a18a5d-710f-78fe-99fa-0d6badd687c9'

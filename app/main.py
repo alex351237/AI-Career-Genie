@@ -5,7 +5,7 @@ describe:
 """
 import logging
 import time
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -27,7 +27,30 @@ async def lifespan(app: FastAPI):
     """初始化应用状态，并在退出时释放数据库、Redis 和模型客户端资源。"""
     app.state.start_time = time.time()
     app.state.qa_system = None
-    async with resources_lifespan(app):
+    async with resources_lifespan(app), AsyncExitStack() as stack:
+        checkpointer = None
+        if config.qa_checkpoint_postgres:
+            try:
+                from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+
+                connection_string = config.database_uri.set(drivername='postgresql').render_as_string(
+                    hide_password=False,
+                )
+                saver_context = AsyncPostgresSaver.from_conn_string(connection_string)
+                checkpointer = await stack.enter_async_context(saver_context)
+                await checkpointer.setup()
+                logger.info('QA PostgreSQL Checkpointer 初始化成功')
+            except Exception as e:
+                checkpointer = None
+                logger.warning(f'QA Checkpointer 降级为进程内存储: {e}')
+        try:
+            from app.modules.qa.graph import build_qa_graph
+
+            # 现有 qa 模块就是问答系统；缺失的检索等能力仅在对应节点调用时提示。
+            app.state.qa_system = build_qa_graph(checkpointer=checkpointer)
+            logger.info('QA 工作流初始化成功')
+        except Exception as e:
+            logger.error(f'QA 工作流初始化失败，服务以降级模式启动: {e}', exc_info=True)
         try:
             yield
         finally:

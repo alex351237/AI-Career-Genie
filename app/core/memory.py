@@ -15,11 +15,11 @@ from app.core.llm.factory import get_llm
 from app.core.logger import logger
 
 SUMMARY_PROMPT = '''
-请将以下学员对话压缩为结构化学员画像摘要。
+请将以下求职对话压缩为结构化求职者上下文摘要。
 
 【压缩规则】
-必须保留：学员明确不理解的知识点 / 反复出现的薄弱点 / 项目背景新增信息
-选择性保留：已掌握知识点（简短标注）/ 学习进度信息
+必须保留：用户明确不理解的求职知识点 / 反复出现的薄弱点 / 目标岗位与项目背景新增信息
+选择性保留：已掌握知识点（简短标注）/ 求职准备进度
 可以丢弃：已在上次摘要记录的内容 / 闲聊 / 已解决且理解的问题
 
 【上一次摘要】
@@ -43,16 +43,17 @@ def get_memory_saver(agent_type: AgentType) -> MemorySaver:
     return _memory_savers[agent_type]
 
 
-def generate_thread_id(user_id: str, session_id: str) -> str:
-    """生成 Thread ID（实现用户和会话的隔离）"""
-    return f'user_{user_id}_session_{session_id}'
+def generate_thread_id(user_id: str, session_id: str, tenant_id: str | None = None) -> str:
+    """生成 Thread ID；传入租户后可避免多租户会话碰撞。"""
+    tenant_scope = f'tenant_{tenant_id}_' if tenant_id else ''
+    return f'{tenant_scope}user_{user_id}_session_{session_id}'
 
 
-def build_config(user_id: str, session_id: str) -> dict:
-    """构建 LangGraph 调用所需的 config 字典"""
+def build_config(user_id: str, session_id: str, tenant_id: str | None = None) -> dict:
+    """构建 LangGraph 调用所需的 config 字典。"""
     return {
         'configurable': {
-            'thread_id': generate_thread_id(user_id, session_id),
+            'thread_id': generate_thread_id(user_id, session_id, tenant_id),
         }
     }
 

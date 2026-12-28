@@ -6,7 +6,8 @@ langchain-core==1.2.16
 langchain-text-splitters==1.1.1        # 知识库文档切分
 langgraph==1.0.9
 langgraph-prebuilt==1.0.8              # 官方预制 Agent
-langgraph-checkpoint-postgres==2.0.8   # 生产阶段 PostgresSaver
+langgraph-checkpoint-postgres==2.0.8   # PostgreSQL 持久化 Checkpointer
+psycopg[binary,pool]>=3.2,<4           # Checkpointer 的 PostgreSQL 驱动与连接池
 
 langchain-openai==1.1.10               # DeepSeek 兼容 OpenAI 接口
 
@@ -29,6 +30,12 @@ numpy==2.5.4
 
 python-docx==1.2.0                     # Word 文档解析（试卷批改）
 pymupdf==1.28.2                        # PDF 解析（简历审查 - 此版本不用导入 fitz）
+jieba==0.42.1                           # FAQ 中文分词
+rank-bm25==0.2.2                       # FAQ BM25 相似度检索
+Pillow>=10,<13                         # 图像读取
+opencv-python>=4.8                     # PDF 图像预处理（RapidOCR 直接依赖）
+rapidocr_onnxruntime==1.4.4            # CPU OCR 模型运行时
+tqdm>=4.66,<5                          # 文档解析进度展示
 
 pydantic==2.14.1
 pydantic-settings==2.15.0              # 读取 .env
