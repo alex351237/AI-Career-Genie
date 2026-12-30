@@ -1,22 +1,22 @@
 """
-build_knowledge_base - 导入知识库文档
+build_knowledge_base - 从文档目录构建 Milvus 知识库
 
 Author: alex august
 Version: 0.0.1
 """
+import argparse
 import asyncio
 
 from langchain_core.documents import Document
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 
-from backend.config import BASE_DIR, settings
-from backend.core.document_loaders import load_document
-from backend.core.document_splitters import split_documents
-from backend.core.knowledge_base import DocumentChunk, KnowledgeBaseClient, embed_chunks
-from backend.core.llm.config import AgentType
-from backend.core.llm.factory import get_llm
-from backend.core.logger import logger, setup_logger
+from app.config import config as settings
+from app.core.llm.config import AgentType
+from app.core.llm.factory import get_llm
+from app.core.logger import logger, setup_logger
+from app.services.document_processor import load_documents_from_directory, split_documents
+from app.services.vector_store import VectorStore
 
 CONTEXTUAL_CHUNK_PROMPT = '''
 你是一个技术文档索引器，负责为 RAG 生成文档片段的上下文描述。
@@ -62,17 +62,12 @@ async def generate_chunk_context(
 async def add_context(
         chunks: list[Document],
         docs: list[Document],
-        concurrency: int = settings.max_contextual_rag_tasks
+        concurrency: int | None = None,
 ) -> list[Document]:
-    """
-    Contextual RAG：为 chunk 生成上下文描述，拼接到 chunk 文本前方。
-    拼接后格式：<上下文描述一句话>\\n\\n<原始 chunk 文本>
-    """
+    """Contextual RAG：为 chunk 生成上下文描述，拼接到 chunk 文本前方。"""
     full_doc_text = '\n\n'.join(d.page_content for d in docs)[:8000]
     llm = get_llm(AgentType.GENERAL)
-
-    # 通过 Semaphore（信号量）对象控制并发量
-    semaphore = asyncio.Semaphore(concurrency)
+    semaphore = asyncio.Semaphore(concurrency or settings.max_contextual_rag_tasks)
 
     coros = [
         generate_chunk_context(llm, full_doc_text, chunk.page_content, semaphore)
@@ -82,92 +77,54 @@ async def add_context(
 
     enriched = 0
     for chunk, ctx in zip(chunks, contexts):
-        if isinstance(ctx, Exception):
+        if isinstance(ctx, Exception) or not ctx:
             continue
-        if ctx:
-            chunk.page_content = f'{ctx}\n\n{chunk.page_content}'
-            enriched += 1
+        chunk.page_content = f'{ctx}\n\n{chunk.page_content}'
+        enriched += 1
 
     logger.debug(f'上下文增强完成: {enriched} 块已添加描述')
     return chunks
 
 
-async def write_to_milvus(doc_chunks: list[DocumentChunk]):
-    """
-    将 DocumentChunk 列表写入 Milvus
-    说明：先按 document_id 删除同文档旧版本 chunk，再批量 upsert，保证文档更新时不残留旧数据。
-    """
-    if not doc_chunks:
-        return
-
-    kb = KnowledgeBaseClient()
-    document_id = doc_chunks[0].document_id
-
-    logger.info(f'🗑️删除旧版本 chunk（{document_id=}）')
-    await kb.delete_document_chunks(document_id)
-
-    written = await kb.upsert_chunks(doc_chunks)
-    logger.info(f'✅写入 {written=} 块完成')
-
-
 async def build_pipeline(
-        file_path: str,
-        course_id: str,
+        directory_path: str,
         tenant_id: str = settings.default_tenant_id,
-        version: str = '1.0',
         use_context: bool = False,
-):
-    """
-    知识库建库完整流水线：文档加载 --> 文档切割 --> Contextual RAG --> BGE-M3 嵌入 --> 写入 Milvus
-    """
-    print(f'\n{'=' * 52}')
-    print('EduAgent 知识库构建')
-    print(f' 文件      ：{file_path}')
-    print(f' 课程      ：{course_id}')
+) -> int:
+    """知识库建库流水线：文档加载 → 文档切割 → Contextual RAG → BGE-M3 嵌入 → 写入 Milvus。"""
+    print(f'\n{"=" * 52}')
+    print('AI Career Genie 知识库构建')
+    print(f' 文档目录  ：{directory_path}')
     print(f' 租户      ：{tenant_id}')
-    print(f' Contextual RAG：{'启用' if use_context else '跳过'}')
-    print(f'{'=' * 52}\n')
+    print(f' Contextual RAG：{"启用" if use_context else "跳过"}')
+    print(f'{"=" * 52}\n')
 
-    # Step 1：文档加载
-    print('Step 1/5 读取文档')
-    docs = await asyncio.to_thread(load_document, file_path)
+    docs = await asyncio.to_thread(load_documents_from_directory, directory_path)
+    if not docs:
+        logger.warning(f'目录中没有可加载的文档: {directory_path}')
+        return 0
 
-    # Step 2：文档切片
-    print('\nStep 2/5 智能分块')
-    chunks = await asyncio.to_thread(split_documents, docs, file_path)
+    chunks = await asyncio.to_thread(split_documents, docs)
+    logger.info(f'文档加载与切割完成: {len(docs)} 页/段 → {len(chunks)} 个子块')
 
-    # Step 3：Contextual RAG
     if use_context and chunks:
-        print('\nStep 3/5 Contextual RAG')
         chunks = await add_context(chunks, docs)
 
-    # Step 4：BGE-M3 嵌入
-    print('\nStep 4/5  BGE-M3 嵌入')
-    doc_chunks = await asyncio.to_thread(
-        embed_chunks,
-        chunks,
-        course_id=course_id,
-        tenant_id=tenant_id,
-        version=version,
-    )
-
-    # Step 5：写入
-    print("\nStep 5/5  写入 Milvus")
-    await write_to_milvus(doc_chunks)
+    store = await asyncio.to_thread(VectorStore)
+    await asyncio.to_thread(store.add_documents, chunks, 32, tenant_id, True)
+    logger.info(f'写入 Milvus 完成: {len(chunks)} 个子块，租户 {tenant_id}')
+    return len(chunks)
 
 
-def main():
-    import uuid6
+def main() -> None:
+    parser = argparse.ArgumentParser(description='构建求职知识库向量索引')
+    parser.add_argument('directory', help='包含 PDF / Markdown / Word / 图片等文档的目录')
+    parser.add_argument('--tenant', default=settings.default_tenant_id, help='租户 ID')
+    parser.add_argument('--use-context', action='store_true', help='启用 Contextual RAG 上下文增强')
+    args = parser.parse_args()
+
     setup_logger(console_level='DEBUG')
-    asyncio.run(
-        build_pipeline(
-            file_path=str(BASE_DIR / 'data/异步编程指南.pdf'),
-            course_id=str(uuid6.uuid7()),
-            tenant_id='tenant_default',
-            version='1.0',
-            use_context=True,
-        )
-    )
+    asyncio.run(build_pipeline(args.directory, tenant_id=args.tenant, use_context=args.use_context))
 
 
 if __name__ == '__main__':

@@ -38,7 +38,8 @@ class IntentDataset(Dataset):
 
 def _evaluate(model, inputs, labels):
     dataset = IntentDataset(inputs, labels)
-    trainer = Trainer(model=model)
+    eval_args = TrainingArguments(output_dir='./bert_eval_results', report_to='none')
+    trainer = Trainer(model=model, args=eval_args)
     predictions = trainer.predict(dataset)
     pred_labels = np.argmax(predictions.predictions, axis=-1)
 
@@ -128,23 +129,32 @@ class QueryClassifierTrainer:
         _evaluate(model, valid_inputs, valid_labels)
 
     def evaluate(self, data_file: str):
+        """用已微调模型在指定数据集上输出评估指标。"""
+        import torch
+
         texts, labels = self._load_data(data_file)
+        encoded = self.tokenizer(
+            texts,
+            truncation=True,
+            padding=True,
+            max_length=128,
+            return_tensors='pt',
+        )
+        model = BertForSequenceClassification.from_pretrained(self.model_output_dir)
+        model.eval()
+        with torch.no_grad():
+            logits = model(**encoded).logits
+        pred_labels = np.argmax(logits.numpy(), axis=-1)
+        logger.info(f'混淆矩阵:\n{confusion_matrix(labels, pred_labels)}')
+        logger.info('分类报告:\n' + classification_report(
+            labels, pred_labels, target_names=['通用知识', '专业咨询']
+        ))
 
 
 if __name__ == '__main__':
-
-    # from modelscope import AutoTokenizer, AutoModelForMaskedLM
-    #
-    # tokenizer = AutoTokenizer.from_pretrained(str(config.DATA_DIR / "bert-intent-ft"))
-    #
-    # model = AutoModelForMaskedLM.from_pretrained(str(config.DATA_DIR / "bert-intent-ft"))
-    #
-    # evaluate()
-
-    thy_trainer = QueryClassifierTrainer(
-        base_model_dir="D:/code/myCode/RagPro/rag_system/models/BAAI/google-bert/bert-base-chinese",
-        # base_model_dir=str(config.MODELS_DIR / 'google-bert/bert-base-chinese'),
-        model_output_dir=str(config.MODELS_DIR / 'bert-intent-ft'),
+    trainer = QueryClassifierTrainer(
+        base_model_dir=str(config.models_dir / 'BAAI/google-bert/bert-base-chinese'),
+        model_output_dir=str(config.models_dir / 'bert-intent-ft'),
     )
-    thy_trainer.train(str(config.DATA_DIR / 'model_generic_1830.json'))
+    trainer.train(str(BASE_DIR / 'data/model_generic_1830.json'))
 

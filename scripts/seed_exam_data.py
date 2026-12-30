@@ -14,7 +14,6 @@ from app.config import config as settings
 from app.dependencies import async_session_factory
 
 EXAM_ID = '01a1a697-4c9d-7a12-91f5-f9cf23c933b4'
-TEACHER_ID = '01a18a5d-710f-78fe-99fa-0d6badd687c9'
 
 Q = {
     1: str(uuid6.uuid7()),
@@ -90,6 +89,18 @@ SCORING_POINTS = [
 
 async def main():
     async with async_session_factory() as session:
+        # 不硬编码教师 UUID：从当前数据库查找教师/管理员作为创建人，避免外键约束失败。
+        creator_row = (
+            await session.execute(
+                text(
+                    "SELECT id FROM users WHERE role = 'teacher' AND tenant_id = :tenant "
+                    "ORDER BY created_at LIMIT 1"
+                ),
+                {'tenant': settings.default_tenant_id},
+            )
+        ).fetchone()
+        creator_id = str(creator_row[0]) if creator_row else None
+
         async with session.begin():
             await session.execute(
                 text('DELETE FROM exams WHERE id = :id'),
@@ -110,7 +121,7 @@ async def main():
                     'tenant': settings.default_tenant_id,
                     'title': 'Java 基础测试卷（第6章批改标准卷）',
                     'desc': '覆盖单选/多选/判断/简答/代码五种题型，总分 35',
-                    'creator': TEACHER_ID
+                    'creator': creator_id
                 },
             )
 

@@ -72,6 +72,55 @@ def _normalize_rerank_score(score: float) -> float:
     return 1.0 / (1.0 + math.exp(-bounded))
 
 
+def ensure_collection(
+        milvus_client: MilvusClient,
+        collection_name: str,
+        dense_dim: int,
+) -> None:
+    """创建或校验与检索代码一致的 Milvus 集合，避免初始化脚本与运行时 Schema 漂移。"""
+    if not milvus_client.has_collection(collection_name):
+        schema = milvus_client.create_schema(auto_id=False, enable_dynamic_field=True)
+        schema.add_field(field_name='id', datatype=DataType.VARCHAR, is_primary=True, max_length=64)
+        schema.add_field(field_name='chunk_id', datatype=DataType.VARCHAR, max_length=96)
+        schema.add_field(field_name='text', datatype=DataType.VARCHAR, max_length=65535)
+        schema.add_field(field_name='dense_vector', datatype=DataType.FLOAT_VECTOR, dim=dense_dim)
+        schema.add_field(field_name='sparse_vector', datatype=DataType.SPARSE_FLOAT_VECTOR)
+        schema.add_field(field_name='parent_id', datatype=DataType.VARCHAR, max_length=96)
+        schema.add_field(field_name='parent_content', datatype=DataType.VARCHAR, max_length=65535)
+        schema.add_field(field_name='timestamp', datatype=DataType.VARCHAR, max_length=50)
+        schema.add_field(field_name='tenant_id', datatype=DataType.VARCHAR, max_length=64)
+        schema.add_field(field_name='document_key', datatype=DataType.VARCHAR, max_length=64)
+        schema.add_field(field_name='document_id', datatype=DataType.VARCHAR, max_length=64)
+        schema.add_field(field_name='source_location', datatype=DataType.VARCHAR, max_length=2048)
+
+        index_params = milvus_client.prepare_index_params()
+        index_params.add_index(
+            field_name='dense_vector', index_name='dense_index', index_type='HNSW',
+            metric_type='IP', params={'M': 16, 'efConstruction': 128},
+        )
+        index_params.add_index(
+            field_name='sparse_vector', index_name='sparse_index',
+            index_type='SPARSE_INVERTED_INDEX', metric_type='IP',
+            params={'drop_ratio_build': 0.2},
+        )
+        milvus_client.create_collection(
+            collection_name, schema=schema, index_params=index_params,
+        )
+        logger.info(f'成功创建集合 [{collection_name}] 并建立索引')
+    else:
+        description = milvus_client.describe_collection(collection_name)
+        existing_fields = {field['name'] for field in description.get('fields', [])}
+        missing = sorted(_REQUIRED_FIELDS - existing_fields)
+        if missing:
+            raise RuntimeError(
+                f'Milvus 集合 [{collection_name}] 使用旧 Schema，缺少字段: {missing}。'
+                '请先备份并迁移/重建集合，避免混合读写不兼容的数据。'
+            )
+        logger.info(f'集合 [{collection_name}] 已存在，Schema 校验通过')
+
+    milvus_client.load_collection(collection_name)
+
+
 class VectorStore:
     """BGE-M3 混合检索与 BGE Reranker 精排。"""
 
@@ -101,47 +150,7 @@ class VectorStore:
         self._create_or_load_collection()
 
     def _create_or_load_collection(self) -> None:
-        if not self.milvus_client.has_collection(self.collection_name):
-            schema = self.milvus_client.create_schema(auto_id=False, enable_dynamic_field=True)
-            schema.add_field(field_name='id', datatype=DataType.VARCHAR, is_primary=True, max_length=64)
-            schema.add_field(field_name='chunk_id', datatype=DataType.VARCHAR, max_length=96)
-            schema.add_field(field_name='text', datatype=DataType.VARCHAR, max_length=65535)
-            schema.add_field(field_name='dense_vector', datatype=DataType.FLOAT_VECTOR, dim=self.dense_dim)
-            schema.add_field(field_name='sparse_vector', datatype=DataType.SPARSE_FLOAT_VECTOR)
-            schema.add_field(field_name='parent_id', datatype=DataType.VARCHAR, max_length=96)
-            schema.add_field(field_name='parent_content', datatype=DataType.VARCHAR, max_length=65535)
-            schema.add_field(field_name='timestamp', datatype=DataType.VARCHAR, max_length=50)
-            schema.add_field(field_name='tenant_id', datatype=DataType.VARCHAR, max_length=64)
-            schema.add_field(field_name='document_key', datatype=DataType.VARCHAR, max_length=64)
-            schema.add_field(field_name='document_id', datatype=DataType.VARCHAR, max_length=64)
-            schema.add_field(field_name='source_location', datatype=DataType.VARCHAR, max_length=2048)
-
-            index_params = self.milvus_client.prepare_index_params()
-            index_params.add_index(
-                field_name='dense_vector', index_name='dense_index', index_type='HNSW',
-                metric_type='IP', params={'M': 16, 'efConstruction': 128},
-            )
-            index_params.add_index(
-                field_name='sparse_vector', index_name='sparse_index',
-                index_type='SPARSE_INVERTED_INDEX', metric_type='IP',
-                params={'drop_ratio_build': 0.2},
-            )
-            self.milvus_client.create_collection(
-                self.collection_name, schema=schema, index_params=index_params,
-            )
-            logger.info(f'成功创建集合 [{self.collection_name}] 并建立索引')
-        else:
-            description = self.milvus_client.describe_collection(self.collection_name)
-            existing_fields = {field['name'] for field in description.get('fields', [])}
-            missing = sorted(_REQUIRED_FIELDS - existing_fields)
-            if missing:
-                raise RuntimeError(
-                    f'Milvus 集合 [{self.collection_name}] 使用旧 Schema，缺少字段: {missing}。'
-                    '请先备份并迁移/重建集合，避免混合读写不兼容的数据。'
-                )
-            logger.info(f'集合 [{self.collection_name}] 已存在，Schema 校验通过')
-
-        self.milvus_client.load_collection(self.collection_name)
+        ensure_collection(self.milvus_client, self.collection_name, self.dense_dim)
 
     def add_documents(
         self,

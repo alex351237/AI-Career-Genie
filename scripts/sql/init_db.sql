@@ -270,9 +270,10 @@ BEGIN
         'faq'
     ]
     LOOP
+        EXECUTE format('DROP TRIGGER IF EXISTS trg_%I_updated_at ON %I', t, t);
         EXECUTE format('
-            CREATE TRIGGER trg_%s_updated_at
-            BEFORE UPDATE ON %s
+            CREATE TRIGGER trg_%I_updated_at
+            BEFORE UPDATE ON %I
             FOR EACH ROW
             WHEN (OLD IS DISTINCT FROM NEW)
             EXECUTE FUNCTION update_updated_at_column();

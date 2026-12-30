@@ -340,13 +340,16 @@ async def _generate_questions_by_llm(target_position: str, count: int = 8) -> li
         return []
 
 
-async def _fetch_resume(resume_review_id: str) -> dict:
-    """按 resume_review_id 从 resume_reviews 表读简历结构化数据"""
+async def _fetch_resume(resume_review_id: str, tenant_id: str, student_id: str) -> dict:
+    """按 resume_review_id 从 resume_reviews 表读当前用户、当前租户的简历结构化数据"""
     try:
         async with async_session_factory() as session:
             result = await session.execute(
-                text('SELECT structured_data FROM resume_reviews WHERE id = :id'),
-                {'id': resume_review_id},
+                text(
+                    'SELECT structured_data FROM resume_reviews '
+                    'WHERE id = :id AND tenant_id = :tenant_id AND student_id = :student_id'
+                ),
+                {'id': resume_review_id, 'tenant_id': tenant_id, 'student_id': student_id},
             )
             row = result.mappings().fetchone()
         if not row or not row['structured_data']:
@@ -367,15 +370,16 @@ async def _fetch_resume(resume_review_id: str) -> dict:
         return {}
 
 
-async def _fetch_questions(target_position: str) -> list:
-    """从 interview_questions 表查岗位题库（该岗位优先，general 通用题兜底）"""
+async def _fetch_questions(target_position: str, tenant_id: str) -> list:
+    """从 interview_questions 表查当前租户的岗位题库（该岗位优先，general 通用题兜底）"""
     try:
         async with async_session_factory() as session:
             result = await session.execute(
                 text("""
                     SELECT id, content, difficulty, tags
                     FROM interview_questions
-                    WHERE (target_position = :target OR target_position = 'general')
+                    WHERE tenant_id = :tenant_id
+                      AND (target_position = :target OR target_position = 'general')
                       AND is_active = TRUE
                     ORDER BY
                         CASE difficulty
@@ -386,7 +390,7 @@ async def _fetch_questions(target_position: str) -> list:
                         RANDOM()
                     LIMIT 20
                 """),
-                {'target': target_position},
+                {'target': target_position, 'tenant_id': tenant_id},
             )
             rows = result.mappings().all()
 
@@ -400,13 +404,16 @@ async def _fetch_questions(target_position: str) -> list:
         return []
 
 
-async def _fetch_summary(thread_id: str) -> str | None:
+async def _fetch_summary(thread_id: str, tenant_id: str) -> str | None:
     """读历史对话摘要（长对话压缩后存在 interview_sessions.summary）"""
     try:
         async with async_session_factory() as session:
             result = await session.execute(
-                text('SELECT summary FROM interview_sessions WHERE thread_id = :tid'),
-                {'tid': thread_id},
+                text(
+                    'SELECT summary FROM interview_sessions '
+                    'WHERE thread_id = :tid AND tenant_id = :tenant_id'
+                ),
+                {'tid': thread_id, 'tenant_id': tenant_id},
             )
             row = result.mappings().fetchone()
         return row['summary'] if row else None
@@ -439,11 +446,12 @@ async def load_context_node(state: InterviewState) -> dict:
     """
     student_id = str(state.get('student_id') or '').strip()
     session_id = str(state.get('session_id') or '').strip()
+    tenant_id = str(state.get('tenant_id') or config.default_tenant_id).strip()
     if not student_id or not session_id:
         # 直接抛错而不是静默返回 {}，否则后续 save_* 节点会以 KeyError 形式失败，难以定位
         raise ValueError('模拟面试缺少 student_id / session_id，无法定位会话')
 
-    thread_id = generate_thread_id(student_id, session_id)
+    thread_id = generate_thread_id(student_id, session_id, tenant_id)
 
     is_first_turn = state.get('total_turn_count', 0) == 0
     updates: dict = {}
@@ -456,12 +464,15 @@ async def load_context_node(state: InterviewState) -> dict:
             return {}
 
         # 四路 I/O 并行：简历结构化数据 / DB 题库 / LLM 出题 / 历史摘要
-        resume_coro = _fetch_resume(resume_review_id) if resume_review_id else _noop_resume()
+        resume_coro = (
+            _fetch_resume(resume_review_id, tenant_id, student_id)
+            if resume_review_id else _noop_resume()
+        )
         resume_data, db_questions, llm_questions, existing_summary = await asyncio.gather(
             resume_coro,
-            _fetch_questions(target_position),
+            _fetch_questions(target_position, tenant_id),
             _generate_questions_by_llm(target_position),
-            _fetch_summary(thread_id),
+            _fetch_summary(thread_id, tenant_id),
         )
 
         # 大模型题优先（更贴岗位），DB 题补充；统一去重并限制题库大小
@@ -1137,13 +1148,14 @@ async def save_report_node(state: InterviewState) -> dict:
     """
     student_id = state.get('student_id')
     session_id = state.get('session_id')
+    tenant_id = str(state.get('tenant_id') or config.default_tenant_id).strip()
     report = state.get('report') or {}
 
     if not student_id or not session_id:
         logger.error('save_report.missing_ids')
         return {}
 
-    thread_id = generate_thread_id(student_id, session_id)
+    thread_id = generate_thread_id(student_id, session_id, tenant_id)
 
     async with async_session_factory() as session:
         try:
@@ -1166,7 +1178,7 @@ async def save_report_node(state: InterviewState) -> dict:
                 """),
                 {
                     'id': str(uuid.uuid4()),
-                    'tenant_id': state.get('tenant_id') or config.default_tenant_id,
+                    'tenant_id': tenant_id,
                     'student_id': student_id,
                     'session_id': session_id,
                     'thread_id': thread_id,
@@ -1201,11 +1213,12 @@ async def save_memory_node(state: InterviewState) -> dict:
     messages = state.get('messages', [])
     student_id = state.get('student_id')
     session_id = state.get('session_id')
+    tenant_id = str(state.get('tenant_id') or config.default_tenant_id).strip()
     if not student_id or not session_id:
         logger.warning('save_memory.missing_ids')
         return {}
 
-    thread_id = generate_thread_id(student_id, session_id)
+    thread_id = generate_thread_id(student_id, session_id, tenant_id)
     summary = state.get('existing_summary')
 
     # 按需压缩：should_summarize 为 True 时调大模型把对话压成新摘要
@@ -1233,7 +1246,7 @@ async def save_memory_node(state: InterviewState) -> dict:
                 """),
                 {
                     'id': str(uuid.uuid4()),
-                    'tenant_id': state.get('tenant_id') or config.default_tenant_id,
+                    'tenant_id': tenant_id,
                     'student_id': student_id,
                     'session_id': session_id,
                     'thread_id': thread_id,

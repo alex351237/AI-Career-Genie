@@ -29,12 +29,14 @@ from app.core.logger import logger, setup_logger
 async def check_postgres():
     # 创建异步引擎对象（SQLAlchemy 库的要求）
     engine = create_async_engine(settings.database_uri)
-    # 通过异步上下文获取数据库连接
-    async with engine.connect() as conn:
-        # 提醒：所有 SQL 语句必须通过 text 函数处理
-        await conn.execute(text('SELECT 1'))
-        logger.info('✅ PostgreSQL 连通')
-    await engine.dispose()
+    try:
+        # 通过异步上下文获取数据库连接
+        async with engine.connect() as conn:
+            # 提醒：所有 SQL 语句必须通过 text 函数处理
+            await conn.execute(text('SELECT 1'))
+            logger.info('✅ PostgreSQL 连通')
+    finally:
+        await engine.dispose()
 
 
 async def check_redis():
@@ -44,10 +46,13 @@ async def check_redis():
         password=settings.redis_password,
         decode_responses=True
     )
-    # 心跳事件
-    result = await redis_client.ping()
-    if result:
-        logger.info('✅ Redis 连接成功')
+    try:
+        # 心跳事件
+        result = await redis_client.ping()
+        if result:
+            logger.info('✅ Redis 连接成功')
+    finally:
+        await redis_client.aclose()
 
 
 async def check_milvus():

@@ -240,7 +240,15 @@ models/BAAI/bge-reranker-v2-m3
 models/classifier/query-classifier-finetuned
 ```
 
-请根据实际模型文件位置修改配置。知识库脚本涉及数据写入，执行前应确认文件路径、数据库及集合配置。
+请根据实际模型文件位置修改配置。向量集合初始化与建库脚本如下：
+
+```bash
+python scripts/init_milvus.py                    # 创建或校验集合，不删除已有数据
+python scripts/init_milvus.py --recreate         # 仅在确认备份后使用，会清空集合
+python scripts/build_knowledge_base.py data/docs # 按目录加载、切割、嵌入并写入 Milvus
+```
+
+建库脚本复用 `VectorStore` 的统一 Schema 与租户隔离写入，执行前应确认文档目录、BGE 模型文件及 Milvus 服务已就绪。
 
 ### 5. 启动应用
 
@@ -275,6 +283,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 | `REFRESH_RATE_LIMIT_ATTEMPTS`、`REFRESH_RATE_LIMIT_WINDOW_SECONDS` | 刷新限流次数与窗口，默认 20 次 / 60 秒 |
 | `TAVILY_API_KEY`、`ANYSEARCH_API_KEY` | Web 搜索服务凭据 |
 | `MILVUS_HOST`、`MILVUS_PORT` | Milvus 连接信息 |
+| `MINIO_ROOT_USER`、`MINIO_ROOT_PASSWORD` | MinIO 凭据（Milvus 依赖），本地默认 `minioadmin`，生产环境必须修改 |
 
 所有密钥和数据库密码都应保存在本地环境变量或安全的密钥管理系统中，不得提交到代码仓库。
 
@@ -309,8 +318,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 
 - 为简历评审和知识问答补充真实模型、数据库与向量库集成测试。
 - 完成模拟面试的接口接入。
-- 清理初始化与校验脚本中遗留的 `backend` 命名。
-- 补齐问答分类器、MCP 客户端和知识库构建流程。
+- 补齐问答意图分类器和 MCP 客户端；当前分别以规则分类和明确降级替代。
 - 增加单元测试、集成测试和启动自检。
 
 ### 后续
@@ -325,9 +333,9 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 
 以下问题来自当前源码与配置的直接检查，需要在端到端运行前处理：
 
-1. 问答分类器、MCP 客户端和建库核心模块尚未实现；当前使用规则分类，并在对应能力不可用时明确降级。真实 RAG 运行仍需配置 Milvus、本地 BGE-M3 / Reranker 模型和可用 LLM 凭据。
-2. 部分 `scripts/` 脚本仍导入 `backend` 包，且引用当前仓库不存在的模块，需要迁移到 `app` 包及现有模块；本次未改动建库脚本。
-3. 已有旧版 Milvus 集合需要备份后迁移到包含租户、文档版本和来源字段的新 Schema。
+1. 问答意图分类器和 MCP 客户端尚未实现；当前使用规则分类，并在对应能力不可用时明确降级。知识库建库脚本已接入 `VectorStore`，但真实 RAG 运行仍需配置 Milvus、本地 BGE-M3 / Reranker 模型和可用 LLM 凭据。
+2. 已有旧版 Milvus 集合需要备份后迁移到包含租户、文档版本和来源字段的新 Schema；`init_milvus.py --recreate` 会直接删除旧集合，执行前必须自行备份。
+3. 真实 BGE-M3 / Reranker 模型文件、训练数据集与旧 MySQL 数据未随仓库提供，需要在部署环境单独准备或迁移。
 4. 简历评审使用进程内后台任务，服务重启后的任务恢复与重试仍需持久化任务队列支持。
 5. 扫描版 PDF 当前会返回明确的 OCR 提示，尚未在评审工作流中自动执行 OCR。
 

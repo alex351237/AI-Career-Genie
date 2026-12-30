@@ -74,8 +74,25 @@ def process_documents(
         parent_chunk_overlap: int = config.parent_chunk_overlap,
         child_chunk_overlap: int = config.child_chunk_overlap
 ) -> list[Document]:
-    """对文档进行切割（返回保存子文档的列表）"""
+    """从目录加载并切割文档（返回子文档列表）"""
     documents = load_documents_from_directory(directory_path)
+    return split_documents(
+        documents,
+        parent_chunk_size=parent_chunk_size,
+        child_chunk_size=child_chunk_size,
+        parent_chunk_overlap=parent_chunk_overlap,
+        child_chunk_overlap=child_chunk_overlap,
+    )
+
+
+def split_documents(
+        documents: list[Document],
+        parent_chunk_size: int = config.parent_chunk_size,
+        child_chunk_size: int = config.child_chunk_size,
+        parent_chunk_overlap: int = config.parent_chunk_overlap,
+        child_chunk_overlap: int = config.child_chunk_overlap,
+) -> list[Document]:
+    """对已加载的 Document 列表进行父块/子块切割并补全来源与版本元数据。"""
     logger.debug(f'加载的文档数量: {len(documents)}')
 
     if not documents:

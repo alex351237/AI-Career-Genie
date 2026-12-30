@@ -89,8 +89,8 @@ class LLMFactory:
             'http_async_client': http_async_client,
         }
 
-        # 非思考模型：显式关闭思考模式，避免 DeepSeek 推理模型延迟
-        if not llm_config.thinking:
+        # 仅 DeepSeek 支持 thinking 开关；OpenAI 兼容端点收到该字段可能返回 400。
+        if llm_config.provider == 'deepseek' and not llm_config.thinking:
             params['extra_body'] = {'thinking': {'type': 'disabled'}}
 
         params |= cls._get_provider_params(llm_config.provider)
